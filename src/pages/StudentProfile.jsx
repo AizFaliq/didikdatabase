@@ -6,6 +6,16 @@ import StatusPill from '../components/StatusPill'
 
 const RM = (n) => 'RM ' + Number(n || 0).toLocaleString('en-MY', { minimumFractionDigits: 2 })
 
+// One labelled fact in the details grid. `full` spans the whole row (address).
+function Detail({ label, value, full }) {
+  return (
+    <div className={`detail ${full ? 'detail-full' : ''}`}>
+      <span className="detail-label">{label}</span>
+      <span className="detail-value">{value || '—'}</span>
+    </div>
+  )
+}
+
 export default function StudentProfile() {
   const { id } = useParams()
   const [student, setStudent] = useState(null)
@@ -45,9 +55,23 @@ export default function StudentProfile() {
           <Link to="/students" className="btn btn-ghost btn-sm" style={{ paddingLeft: 0 }}>← Students</Link>
           <h1 style={{ marginTop: 6 }}>{student.name}</h1>
           <p>
-            {student.age ? `Age ${student.age}` : 'Age —'} · {student.school || 'School —'} ·
-            Parent: {student.parent_name || '—'} ({student.parent_phone || '—'})
+            {student.standard || (student.age ? `Age ${student.age}` : '—')} · {student.school || 'School —'}
+            {student.start_date ? ` · Started ${student.start_date}` : ''}
           </p>
+        </div>
+      </div>
+
+      {/* Full record — reads every column, falling back to legacy parent_* fields. */}
+      <div className="card" style={{ marginBottom: 20 }}>
+        <div className="card-head"><h3>Details</h3></div>
+        <div className="detail-grid">
+          <Detail label="Home address" value={student.address} full />
+          <Detail label="Father" value={student.father_name || student.parent_name} />
+          <Detail label="Father phone" value={student.father_phone || student.parent_phone} />
+          <Detail label="Father email" value={student.father_email} />
+          <Detail label="Mother" value={student.mother_name} />
+          <Detail label="Mother phone" value={student.mother_phone} />
+          <Detail label="Mother email" value={student.mother_email} />
         </div>
       </div>
 

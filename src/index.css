@@ -167,6 +167,14 @@ tbody tr:hover { background: #fafbfd; }
 .pill-paid   { color: var(--paid);   background: var(--paid-bg); }
 .pill-unpaid { color: var(--unpaid); background: var(--unpaid-bg); }
 
+/* profile details grid */
+.detail-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1px; background: var(--line); }
+.detail { background: var(--surface); padding: 14px 18px; display: flex; flex-direction: column; gap: 3px; }
+.detail-full { grid-column: 1 / -1; }
+.detail-label { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-soft); font-weight: 600; }
+.detail-value { font-size: 14px; color: var(--ink); }
+@media (max-width: 720px) { .detail-grid { grid-template-columns: 1fr; } .detail-full { grid-column: auto; } }
+
 .empty { padding: 40px 18px; text-align: center; color: var(--ink-soft); }
 .empty strong { display: block; color: var(--ink); font-family: var(--display); margin-bottom: 4px; }
 
@@ -189,6 +197,13 @@ tbody tr:hover { background: #fafbfd; }
   position: fixed; inset: 0; background: rgba(22,34,58,0.42);
   display: flex; align-items: flex-start; justify-content: center;
   padding: 60px 16px; z-index: 50; animation: fade 0.15s ease;
+  overflow-y: auto;   /* let taller forms scroll instead of clipping */
+}
+/* Section header inside a form (e.g. "Father" / "Mother"). */
+.form-divider {
+  font-family: var(--display); font-weight: 600; font-size: 12px;
+  text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-soft);
+  margin: 4px 0 12px; padding-top: 14px; border-top: 1px solid var(--line);
 }
 .modal {
   background: var(--surface); border-radius: 12px; width: 100%; max-width: 440px;
