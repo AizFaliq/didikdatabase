@@ -11,6 +11,17 @@ const BLANK = {
   mother_name: '', mother_phone: '', mother_email: '',
 }
 
+// Shows a parent's name with the phone number underneath (or a dash if empty).
+function ParentCell({ name, phone }) {
+  if (!name && !phone) return '—'
+  return (
+    <div>
+      <div>{name || '—'}</div>
+      {phone && <div style={{ color: 'var(--ink-soft)', fontSize: 12.5 }} className="tnum">{phone}</div>}
+    </div>
+  )
+}
+
 export default function Students() {
   const [rows, setRows] = useState([])
   const [loading, setLoading] = useState(true)
@@ -100,8 +111,9 @@ export default function Students() {
     { key: 'name', label: 'Name', render: (r) => <Link to={`/students/${r.id}`} style={{ color: 'var(--primary)', fontWeight: 500 }}>{r.name}</Link> },
     { key: 'standard', label: 'Standard', render: (r) => r.standard || (r.age ? `Age ${r.age}` : '—') },
     { key: 'school', label: 'School', render: (r) => r.school || '—' },
-    { key: 'father', label: 'Father', render: (r) => r.father_name || r.parent_name || '—' },
-    { key: 'phone', label: 'Contact', render: (r) => r.father_phone || r.parent_phone || '—' },
+    // Each parent cell shows the name with the phone underneath in muted text.
+    { key: 'father', label: 'Father', render: (r) => <ParentCell name={r.father_name || r.parent_name} phone={r.father_phone || r.parent_phone} /> },
+    { key: 'mother', label: 'Mother', render: (r) => <ParentCell name={r.mother_name} phone={r.mother_phone} /> },
   ]
 
   return (
