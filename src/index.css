@@ -210,6 +210,16 @@ tbody tr:hover { background: #fafbfd; }
   padding: 14px 18px; border-bottom: 1px solid var(--line); background: #fafbfd;
 }
 
+.cancel-tag {
+  font-family: var(--body); font-size: 10px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.04em; color: var(--unpaid); background: var(--unpaid-bg);
+  padding: 1px 6px; border-radius: 20px;
+}
+.cancel-form {
+  display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap;
+  padding: 14px 18px; border-bottom: 1px solid var(--line); background: var(--unpaid-bg);
+}
+
 /* ============================================================
    Forms & modal
    ============================================================ */

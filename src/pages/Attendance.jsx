@@ -20,6 +20,11 @@ export default function Attendance() {
   const [teacherStatus, setTeacherStatus] = useState('present')
   const [replacementTeacher, setReplacementTeacher] = useState('')
 
+  const [cancelledMap, setCancelledMap] = useState({}) // { [classId]: reason } for the current date
+  const [showCancelForm, setShowCancelForm] = useState(false)
+  const [cancelReason, setCancelReason] = useState('')
+  const [cancelSaving, setCancelSaving] = useState(false)
+
   useEffect(() => {
     supabase
       .from('classes')
@@ -40,6 +45,24 @@ export default function Attendance() {
     setClassId('')
     setStudents([])
   }
+
+  // Which classes on this date are cancelled, so the picker can flag them
+  // and the selected-class card can hide attendance marking accordingly.
+  useEffect(() => { loadCancellations() }, [date])
+
+  async function loadCancellations() {
+    const { data } = await supabase
+      .from('class_cancellations')
+      .select('class_id, reason')
+      .eq('session_date', date)
+    const map = {}
+    ;(data || []).forEach((c) => { map[c.class_id] = c.reason || '' })
+    setCancelledMap(map)
+  }
+
+  // Closing the cancel-reason form when the underlying session changes
+  // avoids submitting a reason against the wrong class/date.
+  useEffect(() => { setShowCancelForm(false) }, [classId, date])
 
   // For "today", auto-pick the class in session right now (or the next/most
   // recent one) so opening the page drops the admin straight into a roster —
@@ -105,6 +128,33 @@ export default function Attendance() {
     setTeacherStatus((s) => (s === 'present' ? 'absent' : 'present'))
   }
 
+  function openCancelForm() {
+    setCancelReason(cancelledMap[classId] || '')
+    setShowCancelForm(true)
+  }
+
+  async function confirmCancel() {
+    setCancelSaving(true)
+    const { error } = await supabase
+      .from('class_cancellations')
+      .upsert([{ class_id: classId, session_date: date, reason: cancelReason.trim() || null }], { onConflict: 'class_id,session_date' })
+    setCancelSaving(false)
+    if (error) return alert(error.message)
+    setShowCancelForm(false)
+    loadCancellations()
+  }
+
+  async function reopenSession() {
+    if (!confirm('Reopen this session? Attendance can be marked again.')) return
+    const { error } = await supabase
+      .from('class_cancellations')
+      .delete()
+      .eq('class_id', classId)
+      .eq('session_date', date)
+    if (error) return alert(error.message)
+    loadCancellations()
+  }
+
   async function save() {
     setSaving(true)
     // Build one row per student and upsert. The unique(class_id, student_id,
@@ -136,6 +186,7 @@ export default function Attendance() {
   const presentCount = Object.values(marks).filter((v) => v === 'present').length
   const selectedClass = classesToday.find((c) => c.id === classId)
   const isToday = date === today()
+  const isCancelled = classId in cancelledMap
 
   function isOngoing(c) {
     if (!isToday) return false
@@ -189,7 +240,11 @@ export default function Attendance() {
                   className={`class-chip${c.id === classId ? ' active' : ''}`}
                   onClick={() => setClassId(c.id)}
                 >
-                  <span className="name">{c.name}{isOngoing(c) && <span className="now-tag">Now</span>}</span>
+                  <span className="name">
+                    {c.name}
+                    {isOngoing(c) && <span className="now-tag">Now</span>}
+                    {c.id in cancelledMap && <span className="cancel-tag">Cancelled</span>}
+                  </span>
                   <span className="meta">
                     {c.subject || '—'} · {c.start_time?.slice(0, 5) || ''}{c.end_time ? `–${c.end_time.slice(0, 5)}` : ''}
                   </span>
@@ -203,53 +258,91 @@ export default function Attendance() {
       {selectedClass && (
         <div className="card">
           <div className="card-head">
-            <h3>{selectedClass.name} · {students.length} student{students.length === 1 ? '' : 's'} · {presentCount} present</h3>
-            <button className="btn btn-primary btn-sm" onClick={save} disabled={saving || !students.length}>
-              {saving ? 'Saving…' : 'Save attendance'}
-            </button>
-          </div>
-          <div className="teacher-row">
-            <div>
-              <div className="detail-label">Teacher</div>
-              <div className="detail-value">{selectedClass.teacher?.name || 'Unassigned'}</div>
-            </div>
-            <StatusPill status={teacherStatus} />
-            <button className="btn btn-sm" onClick={toggleTeacher}>
-              Mark {teacherStatus === 'present' ? 'absent' : 'present'}
-            </button>
-            {teacherStatus === 'absent' && (
-              <div className="field" style={{ marginBottom: 0, flex: 1, minWidth: 200 }}>
-                <label>Replacement teacher</label>
-                <input
-                  value={replacementTeacher}
-                  onChange={(e) => setReplacementTeacher(e.target.value)}
-                  placeholder="Name of covering teacher"
-                />
+            <h3>
+              {selectedClass.name}
+              {isCancelled ? ' · Cancelled' : ` · ${students.length} student${students.length === 1 ? '' : 's'} · ${presentCount} present`}
+            </h3>
+            {isCancelled ? (
+              <button className="btn btn-sm" onClick={reopenSession}>Reopen session</button>
+            ) : (
+              <div className="row-actions">
+                <button className="btn btn-sm btn-danger" onClick={openCancelForm}>Cancel session</button>
+                <button className="btn btn-primary btn-sm" onClick={save} disabled={saving || !students.length}>
+                  {saving ? 'Saving…' : 'Save attendance'}
+                </button>
               </div>
             )}
           </div>
 
-          {students.length === 0 ? (
-            <div className="empty"><strong>No students enrolled</strong>Enroll students in this class first.</div>
+          {showCancelForm && !isCancelled && (
+            <div className="cancel-form">
+              <div className="field" style={{ marginBottom: 0, flex: 1, minWidth: 200 }}>
+                <label>Reason (holiday, teacher unavailable, etc.)</label>
+                <input
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                  placeholder="e.g. Public holiday"
+                  autoFocus
+                />
+              </div>
+              <button className="btn btn-sm" onClick={() => setShowCancelForm(false)}>Never mind</button>
+              <button className="btn btn-primary btn-sm" onClick={confirmCancel} disabled={cancelSaving}>
+                {cancelSaving ? 'Cancelling…' : 'Confirm cancellation'}
+              </button>
+            </div>
+          )}
+
+          {isCancelled ? (
+            <div className="empty">
+              <strong>This session is cancelled</strong>
+              {cancelledMap[classId] || 'No reason given.'}
+            </div>
           ) : (
-            <table>
-              <thead><tr><th>Student</th><th>Status</th><th style={{ textAlign: 'right' }}>Toggle</th></tr></thead>
-              <tbody>
-                {students.map((s) => (
-                  <tr key={s.id}>
-                    <td>{s.name}</td>
-                    <td><StatusPill status={marks[s.id] || 'present'} /></td>
-                    <td>
-                      <div className="row-actions">
-                        <button className="btn btn-sm" onClick={() => toggle(s.id)}>
-                          Mark {marks[s.id] === 'present' ? 'absent' : 'present'}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <>
+              <div className="teacher-row">
+                <div>
+                  <div className="detail-label">Teacher</div>
+                  <div className="detail-value">{selectedClass.teacher?.name || 'Unassigned'}</div>
+                </div>
+                <StatusPill status={teacherStatus} />
+                <button className="btn btn-sm" onClick={toggleTeacher}>
+                  Mark {teacherStatus === 'present' ? 'absent' : 'present'}
+                </button>
+                {teacherStatus === 'absent' && (
+                  <div className="field" style={{ marginBottom: 0, flex: 1, minWidth: 200 }}>
+                    <label>Replacement teacher</label>
+                    <input
+                      value={replacementTeacher}
+                      onChange={(e) => setReplacementTeacher(e.target.value)}
+                      placeholder="Name of covering teacher"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {students.length === 0 ? (
+                <div className="empty"><strong>No students enrolled</strong>Enroll students in this class first.</div>
+              ) : (
+                <table>
+                  <thead><tr><th>Student</th><th>Status</th><th style={{ textAlign: 'right' }}>Toggle</th></tr></thead>
+                  <tbody>
+                    {students.map((s) => (
+                      <tr key={s.id}>
+                        <td>{s.name}</td>
+                        <td><StatusPill status={marks[s.id] || 'present'} /></td>
+                        <td>
+                          <div className="row-actions">
+                            <button className="btn btn-sm" onClick={() => toggle(s.id)}>
+                              Mark {marks[s.id] === 'present' ? 'absent' : 'present'}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </>
           )}
         </div>
       )}

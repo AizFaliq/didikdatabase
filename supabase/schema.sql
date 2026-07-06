@@ -91,6 +91,17 @@ create table if not exists public.teacher_attendance (
   unique (class_id, session_date)
 );
 
+-- class_cancellations: marks a class + date as not running (holiday, etc.)
+-- so it isn't confused with a session nobody has taken attendance for yet.
+create table if not exists public.class_cancellations (
+  id           uuid primary key default gen_random_uuid(),
+  class_id     uuid not null references public.classes (id) on delete cascade,
+  session_date date not null default current_date,
+  reason       text,
+  created_at   timestamptz not null default now(),
+  unique (class_id, session_date)
+);
+
 create table if not exists public.invoices (
   id          uuid primary key default gen_random_uuid(),
   student_id  uuid not null references public.students (id) on delete cascade,
@@ -120,6 +131,7 @@ alter table public.classes     enable row level security;
 alter table public.enrollments enable row level security;
 alter table public.attendance  enable row level security;
 alter table public.teacher_attendance enable row level security;
+alter table public.class_cancellations enable row level security;
 alter table public.invoices    enable row level security;
 alter table public.payments    enable row level security;
 
@@ -132,7 +144,7 @@ do $$
 declare t text;
 begin
   foreach t in array array[
-    'students','teachers','classes','enrollments','attendance','teacher_attendance','invoices','payments'
+    'students','teachers','classes','enrollments','attendance','teacher_attendance','class_cancellations','invoices','payments'
   ] loop
     execute format('create policy "%1$s_all" on public.%1$s for all to authenticated using (true) with check (true);', t);
   end loop;
