@@ -1,8 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import StatusPill from '../components/StatusPill'
 
 const today = () => new Date().toISOString().slice(0, 10)
+const dayName = (isoDate) => new Date(`${isoDate}T00:00:00`).toLocaleDateString('en-US', { weekday: 'long' })
+const prettyDate = (isoDate) => new Date(`${isoDate}T00:00:00`).toLocaleDateString('en-GB', {
+  weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+})
 
 export default function Attendance() {
   const [classes, setClasses] = useState([])
@@ -11,10 +15,46 @@ export default function Attendance() {
   const [students, setStudents] = useState([])
   const [marks, setMarks] = useState({}) // { studentId: 'present' | 'absent' }
   const [saving, setSaving] = useState(false)
+  const dateInputRef = useRef(null)
 
   useEffect(() => {
-    supabase.from('classes').select('id, name').order('name').then(({ data }) => setClasses(data || []))
+    supabase
+      .from('classes')
+      .select('id, name, subject, day_of_week, start_time, end_time')
+      .order('start_time')
+      .then(({ data }) => setClasses(data || []))
   }, [])
+
+  // Only the classes actually scheduled on the picked date's weekday.
+  const classesToday = useMemo(() => {
+    const wanted = dayName(date)
+    return classes.filter((c) => c.day_of_week === wanted)
+  }, [classes, date])
+
+  // Changing the date invalidates the previous pick — that class may not run today.
+  function changeDate(next) {
+    setDate(next)
+    setClassId('')
+    setStudents([])
+  }
+
+  // For "today", auto-pick the class in session right now (or the next/most
+  // recent one) so opening the page drops the admin straight into a roster —
+  // no need to hunt for the right class card first. Past dates stay manual,
+  // since "current time" has no meaning for them.
+  useEffect(() => {
+    if (date !== today() || classId || classesToday.length === 0) return
+    const nowMin = new Date().getHours() * 60 + new Date().getMinutes()
+    const toMin = (t) => { if (!t) return null; const [h, m] = t.split(':').map(Number); return h * 60 + m }
+    const ongoing = classesToday.find((c) => {
+      const s = toMin(c.start_time), e = toMin(c.end_time)
+      return s !== null && e !== null && nowMin >= s && nowMin <= e
+    })
+    const upcoming = classesToday
+      .filter((c) => toMin(c.start_time) !== null && toMin(c.start_time) > nowMin)
+      .sort((a, b) => toMin(a.start_time) - toMin(b.start_time))[0]
+    setClassId((ongoing || upcoming || classesToday[classesToday.length - 1]).id)
+  }, [classesToday, date, classId])
 
   // When class or date changes, load that session's roster + any saved marks.
   useEffect(() => {
@@ -67,33 +107,76 @@ export default function Attendance() {
   }
 
   const presentCount = Object.values(marks).filter((v) => v === 'present').length
+  const selectedClass = classesToday.find((c) => c.id === classId)
+  const isToday = date === today()
+
+  function isOngoing(c) {
+    if (!isToday) return false
+    const toMin = (t) => { if (!t) return null; const [h, m] = t.split(':').map(Number); return h * 60 + m }
+    const nowMin = new Date().getHours() * 60 + new Date().getMinutes()
+    const s = toMin(c.start_time), e = toMin(c.end_time)
+    return s !== null && e !== null && nowMin >= s && nowMin <= e
+  }
 
   return (
     <>
       <div className="page-head">
-        <div><h1>Attendance</h1><p>Mark who showed up for a class session.</p></div>
+        <div><h1>Attendance</h1><p>Pick a date, pick a class, mark who showed up.</p></div>
       </div>
 
       <div className="card" style={{ marginBottom: 18 }}>
-        <div className="card-body" style={{ padding: 18, display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-          <div className="field" style={{ marginBottom: 0, minWidth: 220 }}>
-            <label>Class</label>
-            <select value={classId} onChange={(e) => setClassId(e.target.value)}>
-              <option value="">Select a class…</option>
-              {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
+        <div className="card-body" style={{ padding: 18 }}>
+          <div className="date-nav">
+            <strong>{prettyDate(date)}</strong>
+            {!isToday && (
+              <button className="btn btn-sm" onClick={() => changeDate(today())}>Today</button>
+            )}
+            <button
+              type="button"
+              className="btn btn-sm btn-icon"
+              title="Pick a date"
+              onClick={() => dateInputRef.current?.showPicker?.() ?? dateInputRef.current?.focus()}
+            >
+              📅 Pick date
+            </button>
+            <input
+              ref={dateInputRef}
+              type="date"
+              value={date}
+              max={today()}
+              onChange={(e) => changeDate(e.target.value)}
+              className="date-nav-input"
+            />
           </div>
-          <div className="field" style={{ marginBottom: 0 }}>
-            <label>Session date</label>
-            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+
+          <div className="class-picker">
+            {classesToday.length === 0 ? (
+              <div className="empty" style={{ padding: '18px 0' }}>
+                <strong>No classes scheduled</strong>No classes run on this day.
+              </div>
+            ) : (
+              classesToday.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  className={`class-chip${c.id === classId ? ' active' : ''}`}
+                  onClick={() => setClassId(c.id)}
+                >
+                  <span className="name">{c.name}{isOngoing(c) && <span className="now-tag">Now</span>}</span>
+                  <span className="meta">
+                    {c.subject || '—'} · {c.start_time?.slice(0, 5) || ''}{c.end_time ? `–${c.end_time.slice(0, 5)}` : ''}
+                  </span>
+                </button>
+              ))
+            )}
           </div>
         </div>
       </div>
 
-      {classId && (
+      {selectedClass && (
         <div className="card">
           <div className="card-head">
-            <h3>{students.length} student{students.length === 1 ? '' : 's'} · {presentCount} present</h3>
+            <h3>{selectedClass.name} · {students.length} student{students.length === 1 ? '' : 's'} · {presentCount} present</h3>
             <button className="btn btn-primary btn-sm" onClick={save} disabled={saving || !students.length}>
               {saving ? 'Saving…' : 'Save attendance'}
             </button>
