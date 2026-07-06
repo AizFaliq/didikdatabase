@@ -4,6 +4,7 @@ import ProtectedRoute from './components/ProtectedRoute'
 import Layout from './components/Layout'
 
 import Login from './pages/Login'
+import TeacherPayment from './pages/TeacherPayment'
 import Dashboard from './pages/Dashboard'
 import Students from './pages/Students'
 import StudentProfile from './pages/StudentProfile'
@@ -19,6 +20,7 @@ export default function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<Login />} />
+          <Route path="/pembayaran-guru" element={<TeacherPayment />} />
 
           {/* Everything below requires a logged-in user and shares the sidebar layout. */}
           <Route

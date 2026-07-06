@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 
 export default function Login() {
@@ -43,6 +43,10 @@ export default function Login() {
             {busy ? 'Signing in…' : 'Sign in'}
           </button>
         </form>
+
+        <Link to="/pembayaran-guru" className="btn" style={{ display: 'block', width: '100%', marginTop: 10, textAlign: 'center', boxSizing: 'border-box' }}>
+          Pembayaran Guru
+        </Link>
 
         <p className="auth-sub" style={{ marginTop: 18, fontSize: 12.5 }}>
           Belum ada akaun? Cipta pengguna di Supabase → Authentication → Users.
