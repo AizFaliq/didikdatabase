@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
+import { STANDARDS } from '../lib/standards'
 import DataTable from '../components/DataTable'
 import Modal from '../components/Modal'
 
@@ -182,7 +183,13 @@ export default function Classes() {
               </div>
               <div className="field">
                 <label>Tahap</label>
-                <input value={form.level} onChange={(e) => setForm({ ...form, level: e.target.value })} placeholder="Darjah 5 / Tingkatan 4" />
+                <select value={form.level} onChange={(e) => setForm({ ...form, level: e.target.value })}>
+                  <option value="">Tiada tahap ditetapkan</option>
+                  {form.level && !STANDARDS.includes(form.level) && (
+                    <option value={form.level}>{form.level}</option>
+                  )}
+                  {STANDARDS.map((s) => <option key={s} value={s}>{s}</option>)}
+                </select>
               </div>
             </div>
             <div className="field-row">

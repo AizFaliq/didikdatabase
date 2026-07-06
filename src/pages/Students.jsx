@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabaseClient'
 import { parseRegistration } from '../lib/parseRegistration'
+import { STANDARDS } from '../lib/standards'
 import DataTable from '../components/DataTable'
 import Modal from '../components/Modal'
 
@@ -216,7 +217,13 @@ export default function Students() {
               <div className="field-row">
                 <div className="field">
                   <label>Darjah / Tingkatan</label>
-                  <input value={form.standard} placeholder="Darjah 5" onChange={(e) => setForm({ ...form, standard: e.target.value })} />
+                  <select value={form.standard} onChange={(e) => setForm({ ...form, standard: e.target.value })}>
+                    <option value="">Pilih…</option>
+                    {form.standard && !STANDARDS.includes(form.standard) && (
+                      <option value={form.standard}>{form.standard}</option>
+                    )}
+                    {STANDARDS.map((s) => <option key={s} value={s}>{s}</option>)}
+                  </select>
                 </div>
                 <div className="field">
                   <label>Umur</label>
