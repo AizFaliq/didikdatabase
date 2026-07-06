@@ -19,8 +19,12 @@ function hoursBetween(start, end) {
   return (eh * 60 + em - (sh * 60 + sm)) / 60
 }
 
+// Placeholder flat rate until real per-teacher/per-subject pay rates exist.
+const RATE_PER_HOUR = 30
+
 const fmtHours = (h) => (h == null ? '—' : (Math.round(h * 100) / 100).toString())
 const fmtTime = (t) => (t ? t.slice(0, 5) : '—')
+const fmtRM = (n) => 'RM ' + Number(n || 0).toLocaleString('en-MY', { minimumFractionDigits: 2 })
 
 // Turns the flat classes + sessions-held data into teacher -> subject -> classes.
 function buildGroups(classes, sessionCounts) {
@@ -42,6 +46,7 @@ function buildGroups(classes, sessionCounts) {
       perSessionHours,
       sessionCount,
       totalHours: perSessionHours != null ? perSessionHours * sessionCount : null,
+      payment: perSessionHours != null ? perSessionHours * sessionCount * RATE_PER_HOUR : null,
     })
   })
 
@@ -53,6 +58,7 @@ function buildGroups(classes, sessionCounts) {
           classes: classesArr,
           subjectHours: classesArr.reduce((sum, c) => sum + (c.totalHours || 0), 0),
           subjectSessions: classesArr.reduce((sum, c) => sum + c.sessionCount, 0),
+          subjectPayment: classesArr.reduce((sum, c) => sum + (c.payment || 0), 0),
         }))
         .sort((a, b) => a.subject.localeCompare(b.subject))
       return {
@@ -60,6 +66,7 @@ function buildGroups(classes, sessionCounts) {
         subjects,
         totalHours: subjects.reduce((sum, s) => sum + s.subjectHours, 0),
         totalSessions: subjects.reduce((sum, s) => sum + s.subjectSessions, 0),
+        totalPayment: subjects.reduce((sum, s) => sum + s.subjectPayment, 0),
       }
     })
     .sort((a, b) => a.teacherName.localeCompare(b.teacherName))
@@ -109,18 +116,19 @@ export default function MonthlyClasses() {
       <>
         <div className="stat-grid" style={{ marginBottom: 18 }}>
           <StatCard label="Jumlah Sesi" value={group.totalSessions} sub="Sesi diajar bulan ini" />
-          <StatCard label="Jumlah Jam" value={fmtHours(group.totalHours)} sub="Jam mengajar bulan ini" accent="paid" />
+          <StatCard label="Jumlah Jam" value={fmtHours(group.totalHours)} sub="Jam mengajar bulan ini" />
+          <StatCard label="Anggaran Bayaran" value={fmtRM(group.totalPayment)} sub={`RM ${RATE_PER_HOUR}/jam (sementara)`} accent="paid" />
         </div>
 
         {group.subjects.map((s) => (
           <div className="card" key={s.subject} style={{ marginBottom: 18 }}>
             <div className="card-head">
               <h3>{s.subject}</h3>
-              <span className="detail-value">{s.subjectSessions} sesi · {fmtHours(s.subjectHours)} jam</span>
+              <span className="detail-value">{s.subjectSessions} sesi · {fmtHours(s.subjectHours)} jam · {fmtRM(s.subjectPayment)}</span>
             </div>
             <table>
               <thead>
-                <tr><th>Kelas</th><th>Masa</th><th>Sesi</th><th>Jam/sesi</th><th style={{ textAlign: 'right' }}>Jumlah jam</th></tr>
+                <tr><th>Kelas</th><th>Masa</th><th>Sesi</th><th>Jam/sesi</th><th>Jumlah jam</th><th style={{ textAlign: 'right' }}>Bayaran</th></tr>
               </thead>
               <tbody>
                 {s.classes.map((c) => (
@@ -129,7 +137,8 @@ export default function MonthlyClasses() {
                     <td>{fmtTime(c.start_time)}{c.end_time ? `–${fmtTime(c.end_time)}` : ''}</td>
                     <td>{c.sessionCount}</td>
                     <td>{fmtHours(c.perSessionHours)}</td>
-                    <td style={{ textAlign: 'right' }}>{fmtHours(c.totalHours)}</td>
+                    <td>{fmtHours(c.totalHours)}</td>
+                    <td style={{ textAlign: 'right' }}>{fmtRM(c.payment)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -168,7 +177,7 @@ export default function MonthlyClasses() {
           <div className="card">
             <table>
               <thead>
-                <tr><th>Guru</th><th>Subjek</th><th>Sesi</th><th>Jam</th><th style={{ textAlign: 'right' }}>Tindakan</th></tr>
+                <tr><th>Guru</th><th>Subjek</th><th>Sesi</th><th>Jam</th><th>Anggaran Bayaran</th><th style={{ textAlign: 'right' }}>Tindakan</th></tr>
               </thead>
               <tbody>
                 {groups.map((g) => (
@@ -177,6 +186,7 @@ export default function MonthlyClasses() {
                     <td>{g.subjects.map((s) => s.subject).join(', ')}</td>
                     <td>{g.totalSessions}</td>
                     <td>{fmtHours(g.totalHours)}</td>
+                    <td>{fmtRM(g.totalPayment)}</td>
                     <td style={{ textAlign: 'right' }}>
                       <button className="btn btn-ghost btn-sm" onClick={() => setSelectedTeacherId(g.teacherId)}>View details</button>
                     </td>
