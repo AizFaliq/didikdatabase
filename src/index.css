@@ -242,6 +242,14 @@ tbody tr:hover { background: #fafbfd; }
 .field input:focus, .field select:focus, .field textarea:focus {
   border-color: var(--primary); box-shadow: 0 0 0 3px rgba(46,74,139,0.12);
 }
+/* A standalone input (e.g. a month picker in a page-head), styled like a
+   .field input but usable outside a form/label wrapper. */
+.input-standalone {
+  font-family: var(--body); font-size: 14px;
+  padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--surface); color: var(--ink); outline: none;
+}
+.input-standalone:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(46,74,139,0.12); }
 /* min-width: 0 overrides the grid default (auto), which otherwise sizes
    each column to fit an <input>'s built-in minimum width and pushes the
    row past the modal's edge instead of letting the column shrink to fit. */

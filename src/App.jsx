@@ -12,6 +12,7 @@ import Teachers from './pages/Teachers'
 import Classes from './pages/Classes'
 import Enrollments from './pages/Enrollments'
 import Attendance from './pages/Attendance'
+import MonthlyClasses from './pages/MonthlyClasses'
 import Billing from './pages/Billing'
 
 export default function App() {
@@ -37,6 +38,7 @@ export default function App() {
             <Route path="/classes" element={<Classes />} />
             <Route path="/enrollments" element={<Enrollments />} />
             <Route path="/attendance" element={<Attendance />} />
+            <Route path="/monthly-classes" element={<MonthlyClasses />} />
             <Route path="/billing" element={<Billing />} />
           </Route>
 

@@ -57,6 +57,11 @@ create or replace view public.teacher_directory as
 
 grant select on public.teacher_directory to anon;
 
+-- Which staff record a login belongs to, so a teacher account's visibility
+-- can be scoped to only the classes they teach (see RLS below).
+alter table public.profiles
+  add column if not exists teacher_id uuid unique references public.teachers (id) on delete set null;
+
 create table if not exists public.classes (
   id          uuid primary key default gen_random_uuid(),
   name        text not null,
@@ -145,18 +150,94 @@ alter table public.class_cancellations enable row level security;
 alter table public.invoices    enable row level security;
 alter table public.payments    enable row level security;
 
--- profiles: a user can read all profiles but only update their own.
-create policy "profiles_read"   on public.profiles for select to authenticated using (true);
-create policy "profiles_update" on public.profiles for update to authenticated using (auth.uid() = id);
+-- profiles: a user can read all profiles but only update their own;
+-- admins can additionally update any profile (needed to link a login to a
+-- teacher record from the Teachers page).
+create policy "profiles_read"         on public.profiles for select to authenticated using (true);
+create policy "profiles_update"       on public.profiles for update to authenticated using (auth.uid() = id);
+create policy "profiles_admin_update" on public.profiles for update to authenticated using (public.is_admin());
 
--- Helper to apply the same "any authenticated user" policy to a table.
+-- Role check used by the policies below. A plain (non security-definer)
+-- function is fine here because profiles_read already lets any authenticated
+-- user read the profiles table, including their own row.
+create or replace function public.is_admin()
+returns boolean
+language sql
+stable
+as $$
+  select exists (
+    select 1 from public.profiles where id = auth.uid() and role = 'admin'
+  );
+$$;
+
+-- The staff record (teachers.id) linked to the current login, if any.
+create or replace function public.my_teacher_id()
+returns uuid
+language sql
+stable
+as $$
+  select teacher_id from public.profiles where id = auth.uid();
+$$;
+
+-- Attendance-section tables: admins see/edit everything; teacher accounts
+-- are scoped to sessions of the one class they're linked to via profiles.teacher_id.
 do $$
 declare t text;
 begin
-  foreach t in array array[
-    'students','teachers','classes','enrollments','attendance','teacher_attendance','class_cancellations','invoices','payments'
-  ] loop
-    execute format('create policy "%1$s_all" on public.%1$s for all to authenticated using (true) with check (true);', t);
+  foreach t in array array['attendance', 'teacher_attendance', 'class_cancellations'] loop
+    execute format(
+      'create policy "%1$s_all" on public.%1$s for all to authenticated
+         using (public.is_admin() or exists (
+           select 1 from public.classes c where c.id = %1$s.class_id and c.teacher_id = public.my_teacher_id()
+         ))
+         with check (public.is_admin() or exists (
+           select 1 from public.classes c where c.id = %1$s.class_id and c.teacher_id = public.my_teacher_id()
+         ));', t);
+  end loop;
+end $$;
+
+-- students: any authenticated user can read, only admins can write.
+-- (Not scoped by class — attendance rosters need student names regardless
+-- of who teaches the class, and student records aren't otherwise sensitive
+-- to a specific class assignment.)
+create policy "students_read"         on public.students for select to authenticated using (true);
+create policy "students_admin_insert" on public.students for insert to authenticated with check (public.is_admin());
+create policy "students_admin_update" on public.students for update to authenticated using (public.is_admin());
+create policy "students_admin_delete" on public.students for delete to authenticated using (public.is_admin());
+
+-- teachers: any authenticated user can read (needed for the class picker's
+-- "Guru" display), only admins can write.
+create policy "teachers_read"         on public.teachers for select to authenticated using (true);
+create policy "teachers_admin_insert" on public.teachers for insert to authenticated with check (public.is_admin());
+create policy "teachers_admin_update" on public.teachers for update to authenticated using (public.is_admin());
+create policy "teachers_admin_delete" on public.teachers for delete to authenticated using (public.is_admin());
+
+-- classes: admins see/edit all; teacher accounts only see the class(es)
+-- linked to their own staff record — this is what scopes the Attendance
+-- page's class picker down to "just my classes".
+create policy "classes_read" on public.classes for select to authenticated
+  using (public.is_admin() or teacher_id = public.my_teacher_id());
+create policy "classes_admin_insert" on public.classes for insert to authenticated with check (public.is_admin());
+create policy "classes_admin_update" on public.classes for update to authenticated using (public.is_admin());
+create policy "classes_admin_delete" on public.classes for delete to authenticated using (public.is_admin());
+
+-- enrollments: admins see/edit all; teacher accounts only see rosters for
+-- their own class(es), matching the classes_read scoping above.
+create policy "enrollments_read" on public.enrollments for select to authenticated
+  using (public.is_admin() or exists (
+    select 1 from public.classes c where c.id = enrollments.class_id and c.teacher_id = public.my_teacher_id()
+  ));
+create policy "enrollments_admin_insert" on public.enrollments for insert to authenticated with check (public.is_admin());
+create policy "enrollments_admin_update" on public.enrollments for update to authenticated using (public.is_admin());
+create policy "enrollments_admin_delete" on public.enrollments for delete to authenticated using (public.is_admin());
+
+-- Billing: admin only, top to bottom. Teacher accounts never reach this page
+-- and shouldn't be able to read financial records via the API either.
+do $$
+declare t text;
+begin
+  foreach t in array array['invoices', 'payments'] loop
+    execute format('create policy "%1$s_admin_all" on public.%1$s for all to authenticated using (public.is_admin()) with check (public.is_admin());', t);
   end loop;
 end $$;
 

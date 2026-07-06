@@ -1,4 +1,4 @@
-import { NavLink, Outlet } from 'react-router-dom'
+import { NavLink, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 
 const NAV = [
@@ -8,17 +8,31 @@ const NAV = [
   { to: '/classes',     label: 'Kelas',        ico: '▤' },
   { to: '/enrollments', label: 'Pendaftaran',  ico: '⇄' },
   { to: '/attendance',  label: 'Kehadiran',    ico: '✓' },
+  { to: '/monthly-classes', label: 'Kelas Bulanan', ico: '⏱' },
   { to: '/billing',     label: 'Bil',          ico: '＄' },
 ]
 
+// Routes a user (teacher-role login) can reach — everything else (including
+// deep links typed into the address bar) bounces back to Attendance. This is
+// a UX convenience; the real enforcement is in the database's RLS policies.
+const TEACHER_ROUTES = ['/attendance', '/monthly-classes']
+
 export default function Layout() {
   const { profile, signOut } = useAuth()
+  const location = useLocation()
+
+  const isTeacher = profile?.role === 'teacher'
+  if (isTeacher && !TEACHER_ROUTES.includes(location.pathname)) {
+    return <Navigate to="/attendance" replace />
+  }
+  const visibleNav = isTeacher ? NAV.filter((item) => TEACHER_ROUTES.includes(item.to)) : NAV
+
   return (
     <div className="shell">
       <aside className="sidebar">
         <div className="brand"><img src="/logo.png" alt="" className="brand-logo" />Centre</div>
         <nav className="nav">
-          {NAV.map((item) => (
+          {visibleNav.map((item) => (
             <NavLink key={item.to} to={item.to} end={item.to === '/'}>
               <span className="ico">{item.ico}</span>
               <span className="txt">{item.label}</span>
