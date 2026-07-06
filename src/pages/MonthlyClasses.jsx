@@ -5,6 +5,13 @@ import StatCard from '../components/StatCard'
 
 const thisMonth = () => new Date().toISOString().slice(0, 7) // 'YYYY-MM'
 
+const MONTH_NAMES = ['Januari', 'Februari', 'Mac', 'April', 'Mei', 'Jun', 'Julai', 'Ogos', 'September', 'Oktober', 'November', 'Disember']
+// A few years back/forward is plenty for payroll lookups; regenerated each render off the current year.
+const yearOptions = () => {
+  const y = new Date().getFullYear()
+  return [y - 2, y - 1, y, y + 1]
+}
+
 function monthRange(month) {
   const [y, m] = month.split('-').map(Number)
   const start = `${month}-01`
@@ -159,7 +166,22 @@ export default function MonthlyClasses() {
           <h1>Kelas Bulanan</h1>
           <p>Sesi dan jam mengajar setiap bulan, untuk kiraan bayaran.</p>
         </div>
-        <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="input-standalone" />
+        <div style={{ display: 'flex', gap: 8 }}>
+          <select
+            value={Number(month.split('-')[1])}
+            onChange={(e) => setMonth(`${month.split('-')[0]}-${String(e.target.value).padStart(2, '0')}`)}
+            className="input-standalone"
+          >
+            {MONTH_NAMES.map((name, idx) => <option key={name} value={idx + 1}>{name}</option>)}
+          </select>
+          <select
+            value={month.split('-')[0]}
+            onChange={(e) => setMonth(`${e.target.value}-${month.split('-')[1]}`)}
+            className="input-standalone"
+          >
+            {yearOptions().map((y) => <option key={y} value={y}>{y}</option>)}
+          </select>
+        </div>
       </div>
 
       {loading ? (
