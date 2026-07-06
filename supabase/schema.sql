@@ -117,6 +117,19 @@ create table if not exists public.class_cancellations (
   unique (class_id, session_date)
 );
 
+-- class_expenses: materials a teacher bought for a class (paper, markers,
+-- etc.), logged per class per month so it can be added on top of the
+-- hours-based payment in the Kelas Bulanan payroll view.
+create table if not exists public.class_expenses (
+  id          uuid primary key default gen_random_uuid(),
+  class_id    uuid not null references public.classes (id) on delete cascade,
+  month       date not null,           -- first day of the month this expense belongs to
+  amount      numeric(10, 2) not null,
+  description text,
+  created_by  uuid references public.profiles (id) on delete set null,
+  created_at  timestamptz not null default now()
+);
+
 create table if not exists public.invoices (
   id          uuid primary key default gen_random_uuid(),
   student_id  uuid not null references public.students (id) on delete cascade,
@@ -147,6 +160,7 @@ alter table public.enrollments enable row level security;
 alter table public.attendance  enable row level security;
 alter table public.teacher_attendance enable row level security;
 alter table public.class_cancellations enable row level security;
+alter table public.class_expenses enable row level security;
 alter table public.invoices    enable row level security;
 alter table public.payments    enable row level security;
 
@@ -181,10 +195,11 @@ $$;
 
 -- Attendance-section tables: admins see/edit everything; teacher accounts
 -- are scoped to sessions of the one class they're linked to via profiles.teacher_id.
+-- class_expenses rides along on the same rule since it's also keyed by class_id.
 do $$
 declare t text;
 begin
-  foreach t in array array['attendance', 'teacher_attendance', 'class_cancellations'] loop
+  foreach t in array array['attendance', 'teacher_attendance', 'class_cancellations', 'class_expenses'] loop
     execute format(
       'create policy "%1$s_all" on public.%1$s for all to authenticated
          using (public.is_admin() or exists (

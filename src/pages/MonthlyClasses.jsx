@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import StatCard from '../components/StatCard'
+import Modal from '../components/Modal'
 
 const thisMonth = () => new Date().toISOString().slice(0, 7) // 'YYYY-MM'
 
@@ -33,8 +34,8 @@ const fmtHours = (h) => (h == null ? '—' : (Math.round(h * 100) / 100).toStrin
 const fmtTime = (t) => (t ? t.slice(0, 5) : '—')
 const fmtRM = (n) => 'RM ' + Number(n || 0).toLocaleString('en-MY', { minimumFractionDigits: 2 })
 
-// Turns the flat classes + sessions-held data into teacher -> subject -> classes.
-function buildGroups(classes, sessionCounts) {
+// Turns the flat classes + sessions-held + material-expense data into teacher -> subject -> classes.
+function buildGroups(classes, sessionCounts, expensesByClass) {
   const byTeacher = new Map()
   classes.forEach((c) => {
     if (!c.teacher) return // classes with no teacher assigned don't belong to anyone's payment calc
@@ -45,6 +46,9 @@ function buildGroups(classes, sessionCounts) {
     if (!entry.subjects.has(subjectKey)) entry.subjects.set(subjectKey, [])
     const sessionCount = sessionCounts[c.id] || 0
     const perSessionHours = hoursBetween(c.start_time, c.end_time)
+    const payment = perSessionHours != null ? perSessionHours * sessionCount * RATE_PER_HOUR : null
+    const expenses = expensesByClass[c.id] || []
+    const expenseTotal = expenses.reduce((sum, e) => sum + Number(e.amount), 0)
     entry.subjects.get(subjectKey).push({
       id: c.id,
       name: c.name,
@@ -53,7 +57,10 @@ function buildGroups(classes, sessionCounts) {
       perSessionHours,
       sessionCount,
       totalHours: perSessionHours != null ? perSessionHours * sessionCount : null,
-      payment: perSessionHours != null ? perSessionHours * sessionCount * RATE_PER_HOUR : null,
+      payment,
+      expenses,
+      expenseTotal,
+      grandTotal: (payment || 0) + expenseTotal,
     })
   })
 
@@ -66,28 +73,39 @@ function buildGroups(classes, sessionCounts) {
           subjectHours: classesArr.reduce((sum, c) => sum + (c.totalHours || 0), 0),
           subjectSessions: classesArr.reduce((sum, c) => sum + c.sessionCount, 0),
           subjectPayment: classesArr.reduce((sum, c) => sum + (c.payment || 0), 0),
+          subjectExpenses: classesArr.reduce((sum, c) => sum + c.expenseTotal, 0),
         }))
         .sort((a, b) => a.subject.localeCompare(b.subject))
+      const totalPayment = subjects.reduce((sum, s) => sum + s.subjectPayment, 0)
+      const totalExpenses = subjects.reduce((sum, s) => sum + s.subjectExpenses, 0)
       return {
         ...t,
         subjects,
         totalHours: subjects.reduce((sum, s) => sum + s.subjectHours, 0),
         totalSessions: subjects.reduce((sum, s) => sum + s.subjectSessions, 0),
-        totalPayment: subjects.reduce((sum, s) => sum + s.subjectPayment, 0),
+        totalPayment,
+        totalExpenses,
+        grandTotal: totalPayment + totalExpenses,
       }
     })
     .sort((a, b) => a.teacherName.localeCompare(b.teacherName))
 }
 
 export default function MonthlyClasses() {
-  const { profile } = useAuth()
+  const { profile, user } = useAuth()
   const isAdmin = profile?.role === 'admin'
   const [month, setMonth] = useState(thisMonth())
   const [groups, setGroups] = useState([])
   const [selectedTeacherId, setSelectedTeacherId] = useState('') // admin drill-down; '' = overview table
   const [loading, setLoading] = useState(true)
+  const [expenseClassId, setExpenseClassId] = useState(null) // set while the materials modal is open
+  const [expenseForm, setExpenseForm] = useState({ amount: '', description: '' })
+  const [savingExpense, setSavingExpense] = useState(false)
 
-  useEffect(() => { load() }, [month])
+  // Changing the month invalidates an admin's drill-down (that teacher may
+  // have nothing this month); adding/deleting an expense reloads without
+  // touching it, so the modal and drill-down both stay put.
+  useEffect(() => { setSelectedTeacherId(''); load() }, [month])
 
   async function load() {
     setLoading(true)
@@ -101,21 +119,74 @@ export default function MonthlyClasses() {
       .order('name')
 
     const classIds = (classes || []).map((c) => c.id)
-    const { data: sessions } = classIds.length
-      ? await supabase
-          .from('teacher_attendance')
-          .select('class_id, session_date')
-          .in('class_id', classIds)
-          .gte('session_date', start)
-          .lte('session_date', end)
-      : { data: [] }
+    const [{ data: sessions }, { data: expenses }] = classIds.length
+      ? await Promise.all([
+          supabase
+            .from('teacher_attendance')
+            .select('class_id, session_date')
+            .in('class_id', classIds)
+            .gte('session_date', start)
+            .lte('session_date', end),
+          supabase
+            .from('class_expenses')
+            .select('id, class_id, amount, description, created_at')
+            .in('class_id', classIds)
+            .eq('month', start)
+            .order('created_at'),
+        ])
+      : [{ data: [] }, { data: [] }]
 
     const sessionCounts = {}
     ;(sessions || []).forEach((s) => { sessionCounts[s.class_id] = (sessionCounts[s.class_id] || 0) + 1 })
 
-    setGroups(buildGroups(classes || [], sessionCounts))
-    setSelectedTeacherId('')
+    const expensesByClass = {}
+    ;(expenses || []).forEach((e) => {
+      (expensesByClass[e.class_id] ||= []).push(e)
+    })
+
+    setGroups(buildGroups(classes || [], sessionCounts, expensesByClass))
     setLoading(false)
+  }
+
+  function openExpenseModal(classId) {
+    setExpenseForm({ amount: '', description: '' })
+    setExpenseClassId(classId)
+  }
+
+  // Classes are unique across teachers, so a flat search across every group is fine.
+  function findClass(classId) {
+    for (const g of groups) {
+      for (const s of g.subjects) {
+        const found = s.classes.find((c) => c.id === classId)
+        if (found) return found
+      }
+    }
+    return null
+  }
+
+  async function addExpense(e) {
+    e.preventDefault()
+    const amount = Number(expenseForm.amount)
+    if (!amount || amount <= 0) return alert('Masukkan jumlah yang sah.')
+    setSavingExpense(true)
+    const { error } = await supabase.from('class_expenses').insert({
+      class_id: expenseClassId,
+      month: `${month}-01`,
+      amount,
+      description: expenseForm.description.trim() || null,
+      created_by: user?.id ?? null,
+    })
+    setSavingExpense(false)
+    if (error) return alert(error.message)
+    setExpenseForm({ amount: '', description: '' })
+    await load() // expenseClassId stays set, so the modal re-renders with the fresh list
+  }
+
+  async function deleteExpense(id) {
+    if (!confirm('Padam perbelanjaan ini?')) return
+    const { error } = await supabase.from('class_expenses').delete().eq('id', id)
+    if (error) return alert(error.message)
+    await load()
   }
 
   function renderDetail(group) {
@@ -124,18 +195,20 @@ export default function MonthlyClasses() {
         <div className="stat-grid" style={{ marginBottom: 18 }}>
           <StatCard label="Jumlah Sesi" value={group.totalSessions} sub="Sesi diajar bulan ini" />
           <StatCard label="Jumlah Jam" value={fmtHours(group.totalHours)} sub="Jam mengajar bulan ini" />
-          <StatCard label="Anggaran Bayaran" value={fmtRM(group.totalPayment)} sub={`RM ${RATE_PER_HOUR}/jam (sementara)`} accent="paid" />
+          <StatCard label="Bayaran Mengajar" value={fmtRM(group.totalPayment)} sub={`RM ${RATE_PER_HOUR}/jam (sementara)`} />
+          <StatCard label="Perbelanjaan Bahan" value={fmtRM(group.totalExpenses)} sub="Kertas, marker, dll." />
+          <StatCard label="Jumlah Keseluruhan" value={fmtRM(group.grandTotal)} sub="Bayaran + perbelanjaan" accent="paid" />
         </div>
 
         {group.subjects.map((s) => (
           <div className="card" key={s.subject} style={{ marginBottom: 18 }}>
             <div className="card-head">
               <h3>{s.subject}</h3>
-              <span className="detail-value">{s.subjectSessions} sesi · {fmtHours(s.subjectHours)} jam · {fmtRM(s.subjectPayment)}</span>
+              <span className="detail-value">{s.subjectSessions} sesi · {fmtHours(s.subjectHours)} jam · {fmtRM(s.subjectPayment)} + {fmtRM(s.subjectExpenses)} bahan</span>
             </div>
             <table>
               <thead>
-                <tr><th>Kelas</th><th>Masa</th><th>Sesi</th><th>Jam/sesi</th><th>Jumlah jam</th><th style={{ textAlign: 'right' }}>Bayaran</th></tr>
+                <tr><th>Kelas</th><th>Masa</th><th>Sesi</th><th>Jam/sesi</th><th>Jumlah jam</th><th>Bayaran</th><th>Bahan</th><th style={{ textAlign: 'right' }}>Jumlah</th></tr>
               </thead>
               <tbody>
                 {s.classes.map((c) => (
@@ -145,7 +218,13 @@ export default function MonthlyClasses() {
                     <td>{c.sessionCount}</td>
                     <td>{fmtHours(c.perSessionHours)}</td>
                     <td>{fmtHours(c.totalHours)}</td>
-                    <td style={{ textAlign: 'right' }}>{fmtRM(c.payment)}</td>
+                    <td>{fmtRM(c.payment)}</td>
+                    <td>
+                      <button className="btn btn-ghost btn-sm" onClick={() => openExpenseModal(c.id)}>
+                        {c.expenseTotal > 0 ? fmtRM(c.expenseTotal) : '+ Add'}
+                      </button>
+                    </td>
+                    <td style={{ textAlign: 'right' }}>{fmtRM(c.grandTotal)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -199,7 +278,7 @@ export default function MonthlyClasses() {
           <div className="card">
             <table>
               <thead>
-                <tr><th>Guru</th><th>Subjek</th><th>Sesi</th><th>Jam</th><th>Anggaran Bayaran</th><th style={{ textAlign: 'right' }}>Tindakan</th></tr>
+                <tr><th>Guru</th><th>Subjek</th><th>Sesi</th><th>Jam</th><th>Bayaran</th><th>Bahan</th><th>Jumlah</th><th style={{ textAlign: 'right' }}>Tindakan</th></tr>
               </thead>
               <tbody>
                 {groups.map((g) => (
@@ -209,6 +288,8 @@ export default function MonthlyClasses() {
                     <td>{g.totalSessions}</td>
                     <td>{fmtHours(g.totalHours)}</td>
                     <td>{fmtRM(g.totalPayment)}</td>
+                    <td>{fmtRM(g.totalExpenses)}</td>
+                    <td>{fmtRM(g.grandTotal)}</td>
                     <td style={{ textAlign: 'right' }}>
                       <button className="btn btn-ghost btn-sm" onClick={() => setSelectedTeacherId(g.teacherId)}>View details</button>
                     </td>
@@ -223,6 +304,53 @@ export default function MonthlyClasses() {
       ) : (
         <div className="empty"><strong>Tiada kelas ditugaskan</strong>Anda tiada kelas ditugaskan buat masa ini.</div>
       )}
+
+      {expenseClassId && (() => {
+        const c = findClass(expenseClassId)
+        return (
+          <Modal title={`Bahan — ${c?.name || ''}`} onClose={() => setExpenseClassId(null)}>
+            {c?.expenses.length > 0 && (
+              <table style={{ marginBottom: 16 }}>
+                <thead><tr><th>Catatan</th><th>Jumlah</th><th style={{ textAlign: 'right' }}>Padam</th></tr></thead>
+                <tbody>
+                  {c.expenses.map((e) => (
+                    <tr key={e.id}>
+                      <td>{e.description || '—'}</td>
+                      <td>{fmtRM(e.amount)}</td>
+                      <td style={{ textAlign: 'right' }}>
+                        <button className="btn btn-ghost btn-sm btn-danger" onClick={() => deleteExpense(e.id)}>Delete</button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            <form onSubmit={addExpense}>
+              <div className="field-row">
+                <div className="field">
+                  <label>Jumlah (RM)</label>
+                  <input
+                    type="number" step="0.01" min="0" required
+                    value={expenseForm.amount}
+                    onChange={(e) => setExpenseForm({ ...expenseForm, amount: e.target.value })}
+                  />
+                </div>
+                <div className="field">
+                  <label>Catatan</label>
+                  <input
+                    placeholder="cth. Kertas fotostat"
+                    value={expenseForm.description}
+                    onChange={(e) => setExpenseForm({ ...expenseForm, description: e.target.value })}
+                  />
+                </div>
+              </div>
+              <button className="btn btn-primary btn-sm" disabled={savingExpense}>
+                {savingExpense ? 'Menyimpan…' : '+ Add expense'}
+              </button>
+            </form>
+          </Modal>
+        )
+      })()}
     </>
   )
 }
