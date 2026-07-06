@@ -48,6 +48,15 @@ create table if not exists public.teachers (
   created_at timestamptz not null default now()
 );
 
+-- Public-safe read-only view for the unauthenticated "Pembayaran Guru" page:
+-- exposes only name + subjects (never email/phone). Runs with the view
+-- owner's privileges, so it bypasses the teachers table's RLS by design —
+-- the anon grant below is what makes it reachable without login.
+create or replace view public.teacher_directory as
+  select id, name, subjects from public.teachers order by name;
+
+grant select on public.teacher_directory to anon;
+
 create table if not exists public.classes (
   id          uuid primary key default gen_random_uuid(),
   name        text not null,

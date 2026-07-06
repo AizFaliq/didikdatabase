@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { supabase } from '../lib/supabaseClient'
 
-// Standalone claim-text builder for teachers. Deliberately has no Supabase
-// calls and no login requirement — it doesn't read or write any app data,
-// it just formats whatever the teacher types into a copyable text block.
+// Standalone claim-text builder for teachers — no login required. The only
+// data it reads is the `teacher_directory` view (name + subjects only,
+// never email/phone), which is the one thing granted to the anon role for
+// exactly this page. Nothing is written back to the database.
 
 const newSession = () => ({ id: crypto.randomUUID(), date: '', startTime: '', endTime: '' })
 const newSubject = () => ({ id: crypto.randomUUID(), subject: '', level: '', sessions: [newSession()] })
@@ -22,10 +24,21 @@ function formatTimeMalay(t) {
 }
 
 export default function TeacherPayment() {
-  const [teacherName, setTeacherName] = useState('')
+  const [teacherList, setTeacherList] = useState([]) // [{ id, name, subjects }]
+  const [teacherId, setTeacherId] = useState('')
   const [subjects, setSubjects] = useState([newSubject()])
   const [output, setOutput] = useState('')
   const [copied, setCopied] = useState(false)
+
+  useEffect(() => {
+    supabase.from('teacher_directory').select('id, name, subjects')
+      .then(({ data }) => setTeacherList(data || []))
+  }, [])
+
+  const selectedTeacher = teacherList.find((t) => t.id === teacherId)
+
+  // Switching teacher invalidates any subjects picked for the old one.
+  useEffect(() => { setSubjects([newSubject()]) }, [teacherId])
 
   function updateSubject(id, field, value) {
     setSubjects((list) => list.map((s) => (s.id === id ? { ...s, [field]: value } : s)))
@@ -65,12 +78,12 @@ export default function TeacherPayment() {
       .map((s) => ({ ...s, sessions: s.sessions.filter((sess) => sess.date || sess.startTime || sess.endTime) }))
       .filter((s) => s.subject.trim() && s.sessions.length > 0)
 
-    if (!teacherName.trim() || cleanSubjects.length === 0) {
+    if (!selectedTeacher || cleanSubjects.length === 0) {
       alert('Sila lengkapkan nama guru dan sekurang-kurangnya satu subjek dengan tarikh & masa.')
       return
     }
 
-    const lines = ['PEMBAYARAN GURU', '', `Nama Guru: ${teacherName.trim()}`, '']
+    const lines = ['PEMBAYARAN GURU', '', `Nama Guru: ${selectedTeacher.name}`, '']
     let totalSessions = 0
     cleanSubjects.forEach((s, i) => {
       lines.push(`${i + 1}. ${s.subject.trim()}${s.level.trim() ? ` (${s.level.trim()})` : ''}`)
@@ -107,7 +120,10 @@ export default function TeacherPayment() {
             <div className="card-body" style={{ padding: 18 }}>
               <div className="field" style={{ marginBottom: 0 }}>
                 <label>Nama guru</label>
-                <input value={teacherName} onChange={(e) => setTeacherName(e.target.value)} placeholder="Nama penuh anda" />
+                <select value={teacherId} onChange={(e) => setTeacherId(e.target.value)}>
+                  <option value="">Pilih nama guru…</option>
+                  {teacherList.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </select>
               </div>
             </div>
           </div>
@@ -124,7 +140,10 @@ export default function TeacherPayment() {
                 <div className="field-row">
                   <div className="field">
                     <label>Subjek</label>
-                    <input value={s.subject} placeholder="Matematik" onChange={(e) => updateSubject(s.id, 'subject', e.target.value)} />
+                    <select value={s.subject} onChange={(e) => updateSubject(s.id, 'subject', e.target.value)} disabled={!selectedTeacher}>
+                      <option value="">{selectedTeacher ? 'Pilih subjek…' : 'Pilih guru dahulu'}</option>
+                      {(selectedTeacher?.subjects || []).map((subj) => <option key={subj} value={subj}>{subj}</option>)}
+                    </select>
                   </div>
                   <div className="field">
                     <label>Tahap</label>
