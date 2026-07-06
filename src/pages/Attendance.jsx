@@ -17,10 +17,13 @@ export default function Attendance() {
   const [saving, setSaving] = useState(false)
   const dateInputRef = useRef(null)
 
+  const [teacherStatus, setTeacherStatus] = useState('present')
+  const [replacementTeacher, setReplacementTeacher] = useState('')
+
   useEffect(() => {
     supabase
       .from('classes')
-      .select('id, name, subject, day_of_week, start_time, end_time')
+      .select('id, name, subject, day_of_week, start_time, end_time, teacher:teachers ( id, name )')
       .order('start_time')
       .then(({ data }) => setClasses(data || []))
   }, [])
@@ -82,10 +85,24 @@ export default function Attendance() {
     roster.forEach((s) => { map[s.id] = 'present' }) // default everyone present
     ;(existing || []).forEach((a) => { map[a.student_id] = a.status })
     setMarks(map)
+
+    // Pre-fill the teacher's status for this class + date, defaulting to present.
+    const { data: ta } = await supabase
+      .from('teacher_attendance')
+      .select('status, replacement_teacher')
+      .eq('class_id', classId)
+      .eq('session_date', date)
+      .maybeSingle()
+    setTeacherStatus(ta?.status || 'present')
+    setReplacementTeacher(ta?.replacement_teacher || '')
   }
 
   function toggle(studentId) {
     setMarks((m) => ({ ...m, [studentId]: m[studentId] === 'present' ? 'absent' : 'present' }))
+  }
+
+  function toggleTeacher() {
+    setTeacherStatus((s) => (s === 'present' ? 'absent' : 'present'))
   }
 
   async function save() {
@@ -101,8 +118,18 @@ export default function Attendance() {
     const { error } = await supabase
       .from('attendance')
       .upsert(rows, { onConflict: 'class_id,student_id,session_date' })
+
+    const { error: teacherError } = await supabase
+      .from('teacher_attendance')
+      .upsert([{
+        class_id: classId,
+        session_date: date,
+        status: teacherStatus,
+        replacement_teacher: teacherStatus === 'absent' ? (replacementTeacher.trim() || null) : null,
+      }], { onConflict: 'class_id,session_date' })
+
     setSaving(false)
-    if (error) return alert(error.message)
+    if (error || teacherError) return alert((error || teacherError).message)
     alert('Attendance saved.')
   }
 
@@ -181,6 +208,27 @@ export default function Attendance() {
               {saving ? 'Saving…' : 'Save attendance'}
             </button>
           </div>
+          <div className="teacher-row">
+            <div>
+              <div className="detail-label">Teacher</div>
+              <div className="detail-value">{selectedClass.teacher?.name || 'Unassigned'}</div>
+            </div>
+            <StatusPill status={teacherStatus} />
+            <button className="btn btn-sm" onClick={toggleTeacher}>
+              Mark {teacherStatus === 'present' ? 'absent' : 'present'}
+            </button>
+            {teacherStatus === 'absent' && (
+              <div className="field" style={{ marginBottom: 0, flex: 1, minWidth: 200 }}>
+                <label>Replacement teacher</label>
+                <input
+                  value={replacementTeacher}
+                  onChange={(e) => setReplacementTeacher(e.target.value)}
+                  placeholder="Name of covering teacher"
+                />
+              </div>
+            )}
+          </div>
+
           {students.length === 0 ? (
             <div className="empty"><strong>No students enrolled</strong>Enroll students in this class first.</div>
           ) : (

@@ -79,6 +79,18 @@ create table if not exists public.attendance (
   unique (class_id, student_id, session_date)
 );
 
+-- teacher_attendance: one row per class session tracking whether the
+-- assigned teacher showed up, and who covered if not.
+create table if not exists public.teacher_attendance (
+  id                  uuid primary key default gen_random_uuid(),
+  class_id            uuid not null references public.classes (id) on delete cascade,
+  session_date        date not null default current_date,
+  status              text not null default 'present' check (status in ('present', 'absent')),
+  replacement_teacher text,
+  created_at          timestamptz not null default now(),
+  unique (class_id, session_date)
+);
+
 create table if not exists public.invoices (
   id          uuid primary key default gen_random_uuid(),
   student_id  uuid not null references public.students (id) on delete cascade,
@@ -107,6 +119,7 @@ alter table public.teachers    enable row level security;
 alter table public.classes     enable row level security;
 alter table public.enrollments enable row level security;
 alter table public.attendance  enable row level security;
+alter table public.teacher_attendance enable row level security;
 alter table public.invoices    enable row level security;
 alter table public.payments    enable row level security;
 
@@ -119,7 +132,7 @@ do $$
 declare t text;
 begin
   foreach t in array array[
-    'students','teachers','classes','enrollments','attendance','invoices','payments'
+    'students','teachers','classes','enrollments','attendance','teacher_attendance','invoices','payments'
   ] loop
     execute format('create policy "%1$s_all" on public.%1$s for all to authenticated using (true) with check (true);', t);
   end loop;

@@ -205,6 +205,11 @@ tbody tr:hover { background: #fafbfd; }
   padding: 1px 6px; border-radius: 20px;
 }
 
+.teacher-row {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  padding: 14px 18px; border-bottom: 1px solid var(--line); background: #fafbfd;
+}
+
 /* ============================================================
    Forms & modal
    ============================================================ */
