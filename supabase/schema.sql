@@ -53,6 +53,7 @@ create table if not exists public.classes (
   name        text not null,
   subject     text,
   level       text,                    -- e.g. "Form 4", "Year 6"
+  class_type  text not null default 'group' check (class_type in ('group', 'personal')),
   day_of_week text,                    -- e.g. "Monday"
   start_time  time,
   end_time    time,

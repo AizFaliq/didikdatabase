@@ -4,7 +4,7 @@ import DataTable from '../components/DataTable'
 import Modal from '../components/Modal'
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
-const BLANK = { name: '', subject: '', level: '', day_of_week: 'Monday', start_time: '', end_time: '', teacher_id: '' }
+const BLANK = { name: '', subject: '', level: '', class_type: 'group', day_of_week: 'Monday', start_time: '', end_time: '', teacher_id: '' }
 
 export default function Classes() {
   const [rows, setRows] = useState([])
@@ -13,6 +13,7 @@ export default function Classes() {
   const [form, setForm] = useState(BLANK)
   const [editingId, setEditingId] = useState(null)
   const [roster, setRoster] = useState(null) // { class, students[] } for the "view students" modal
+  const [typeFilter, setTypeFilter] = useState('all') // 'all' | 'group' | 'personal'
 
   useEffect(() => { load() }, [])
 
@@ -32,6 +33,7 @@ export default function Classes() {
   function openEdit(c) {
     setForm({
       name: c.name ?? '', subject: c.subject ?? '', level: c.level ?? '',
+      class_type: c.class_type ?? 'group',
       day_of_week: c.day_of_week ?? 'Monday',
       start_time: c.start_time ?? '', end_time: c.end_time ?? '',
       teacher_id: c.teacher_id ?? '',
@@ -96,8 +98,18 @@ export default function Classes() {
     alert('All class rosters have been reset.')
   }
 
+  const filteredRows = typeFilter === 'all' ? rows : rows.filter((r) => (r.class_type || 'group') === typeFilter)
+
   const columns = [
     { key: 'name', label: 'Class' },
+    {
+      key: 'class_type', label: 'Type',
+      render: (r) => (
+        <span className={`type-tag ${r.class_type === 'personal' ? 'personal' : 'group'}`}>
+          {r.class_type === 'personal' ? 'Personal' : 'Group'}
+        </span>
+      ),
+    },
     { key: 'subject', label: 'Subject' },
     { key: 'level', label: 'Level' },
     { key: 'schedule', label: 'Schedule', render: (r) => `${r.day_of_week || '—'} ${r.start_time?.slice(0,5) || ''}${r.end_time ? '–' + r.end_time.slice(0,5) : ''}` },
@@ -107,7 +119,7 @@ export default function Classes() {
   return (
     <>
       <div className="page-head">
-        <div><h1>Classes</h1><p>{rows.length} class{rows.length === 1 ? '' : 'es'} scheduled.</p></div>
+        <div><h1>Classes</h1><p>{filteredRows.length} class{filteredRows.length === 1 ? '' : 'es'} scheduled.</p></div>
         <div className="row-actions">
           <button className="btn btn-danger" onClick={resetAllEnrollments} title="Unenroll every student from every class">
             Yearly reset
@@ -116,10 +128,16 @@ export default function Classes() {
         </div>
       </div>
 
+      <div className="seg">
+        <button className={typeFilter === 'all' ? 'on' : ''} onClick={() => setTypeFilter('all')}>All</button>
+        <button className={typeFilter === 'group' ? 'on' : ''} onClick={() => setTypeFilter('group')}>Group</button>
+        <button className={typeFilter === 'personal' ? 'on' : ''} onClick={() => setTypeFilter('personal')}>Personal</button>
+      </div>
+
       <div className="card">
         <DataTable
           columns={columns}
-          rows={rows}
+          rows={filteredRows}
           emptyTitle="No classes yet"
           emptyHint="Create a class and assign a teacher."
           actions={(r) => (
@@ -149,6 +167,13 @@ export default function Classes() {
             <div className="field">
               <label>Class name</label>
               <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Form 4 Add Maths" />
+            </div>
+            <div className="field">
+              <label>Class type</label>
+              <div className="seg">
+                <button type="button" className={form.class_type === 'group' ? 'on' : ''} onClick={() => setForm({ ...form, class_type: 'group' })}>Group</button>
+                <button type="button" className={form.class_type === 'personal' ? 'on' : ''} onClick={() => setForm({ ...form, class_type: 'personal' })}>Personal</button>
+              </div>
             </div>
             <div className="field-row">
               <div className="field">

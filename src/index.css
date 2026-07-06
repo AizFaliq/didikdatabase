@@ -220,6 +220,14 @@ tbody tr:hover { background: #fafbfd; }
   padding: 14px 18px; border-bottom: 1px solid var(--line); background: var(--unpaid-bg);
 }
 
+/* Group vs personal class badge */
+.type-tag {
+  font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 20px;
+  display: inline-block; white-space: nowrap;
+}
+.type-tag.group    { color: var(--primary); background: #e8ecf8; }
+.type-tag.personal { color: var(--paid);    background: var(--paid-bg); }
+
 /* ============================================================
    Forms & modal
    ============================================================ */
