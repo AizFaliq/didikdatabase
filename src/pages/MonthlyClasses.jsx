@@ -34,6 +34,30 @@ const fmtHours = (h) => (h == null ? '—' : (Math.round(h * 100) / 100).toStrin
 const fmtTime = (t) => (t ? t.slice(0, 5) : '—')
 const fmtRM = (n) => 'RM ' + Number(n || 0).toLocaleString('en-MY', { minimumFractionDigits: 2 })
 
+// Plain-text recap of one teacher's month, meant to be pasted into WhatsApp/email for the boss.
+function buildSummaryText(group, month) {
+  const [y, m] = month.split('-').map(Number)
+  const lines = ['RINGKASAN KELAS BULANAN', '', `Nama Guru: ${group.teacherName}`, `Bulan: ${MONTH_NAMES[m - 1]} ${y}`, '']
+
+  group.subjects.forEach((s, i) => {
+    lines.push(`${i + 1}. ${s.subject}`)
+    s.classes.forEach((c) => {
+      const time = c.start_time && c.end_time ? ` (${fmtTime(c.start_time)}–${fmtTime(c.end_time)})` : ''
+      lines.push(`   - ${c.name}${time}: ${c.sessionCount} sesi, ${fmtHours(c.totalHours)} jam, ${fmtRM(c.payment)}${c.expenseTotal > 0 ? ` + ${fmtRM(c.expenseTotal)} bahan` : ''}`)
+    })
+    lines.push(`   Subjumlah: ${s.subjectSessions} sesi, ${fmtHours(s.subjectHours)} jam, ${fmtRM(s.subjectPayment)}${s.subjectExpenses > 0 ? ` + ${fmtRM(s.subjectExpenses)} bahan` : ''}`)
+    lines.push('')
+  })
+
+  lines.push(`Jumlah Sesi: ${group.totalSessions}`)
+  lines.push(`Jumlah Jam: ${fmtHours(group.totalHours)}`)
+  lines.push(`Bayaran Mengajar: ${fmtRM(group.totalPayment)}`)
+  lines.push(`Perbelanjaan Bahan: ${fmtRM(group.totalExpenses)}`)
+  lines.push(`Jumlah Keseluruhan: ${fmtRM(group.grandTotal)}`)
+
+  return lines.join('\n').trim()
+}
+
 // Turns the flat classes + sessions-held + material-expense data into teacher -> subject -> classes.
 function buildGroups(classes, sessionCounts, expensesByClass) {
   const byTeacher = new Map()
@@ -101,6 +125,7 @@ export default function MonthlyClasses() {
   const [expenseClassId, setExpenseClassId] = useState(null) // set while the materials modal is open
   const [expenseForm, setExpenseForm] = useState({ amount: '', description: '' })
   const [savingExpense, setSavingExpense] = useState(false)
+  const [copied, setCopied] = useState(false)
 
   // Changing the month invalidates an admin's drill-down (that teacher may
   // have nothing this month); adding/deleting an expense reloads without
@@ -189,9 +214,21 @@ export default function MonthlyClasses() {
     await load()
   }
 
+  async function copySummary(group) {
+    await navigator.clipboard.writeText(buildSummaryText(group, month))
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1500)
+  }
+
   function renderDetail(group) {
     return (
       <>
+        <div className="row-actions" style={{ justifyContent: 'flex-end', marginBottom: 14 }}>
+          <button className="btn btn-sm" onClick={() => copySummary(group)}>
+            {copied ? 'Copied' : 'Summarize & Copy'}
+          </button>
+        </div>
+
         <div className="stat-grid" style={{ marginBottom: 18 }}>
           <StatCard label="Jumlah Sesi" value={group.totalSessions} sub="Sesi diajar bulan ini" />
           <StatCard label="Jumlah Jam" value={fmtHours(group.totalHours)} sub="Jam mengajar bulan ini" />
