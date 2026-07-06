@@ -16,7 +16,7 @@ export default function Layout() {
   return (
     <div className="shell">
       <aside className="sidebar">
-        <div className="brand"><span className="dot" />Centre</div>
+        <div className="brand"><img src="/logo.png" alt="" className="brand-logo" />Centre</div>
         <nav className="nav">
           {NAV.map((item) => (
             <NavLink key={item.to} to={item.to} end={item.to === '/'}>
