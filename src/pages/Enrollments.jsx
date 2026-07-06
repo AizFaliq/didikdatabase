@@ -69,14 +69,14 @@ export default function Enrollments() {
     e.preventDefault()
     if (!pickStudentId) return
     const { error } = await supabase.from('enrollments').insert({ student_id: pickStudentId, class_id: classId })
-    if (error) return alert(error.code === '23505' ? 'That student is already in this class.' : error.message)
+    if (error) return alert(error.code === '23505' ? 'Pelajar itu sudah berada dalam kelas ini.' : error.message)
     setOpen(false)
     loadRoster()
     load()
   }
 
   async function unenroll(row) {
-    if (!confirm(`Remove ${row.student?.name || 'this student'} from this class?`)) return
+    if (!confirm(`Alih keluar ${row.student?.name || 'pelajar ini'} dari kelas ini?`)) return
     await supabase.from('enrollments').delete().eq('id', row.id)
     loadRoster()
     load()
@@ -85,7 +85,7 @@ export default function Enrollments() {
   return (
     <>
       <div className="page-head">
-        <div><h1>Enrollments</h1><p>Pick a class to see and manage its students.</p></div>
+        <div><h1>Pendaftaran</h1><p>Pilih satu kelas untuk melihat dan mengurus pelajarnya.</p></div>
       </div>
 
       <div className="card" style={{ marginBottom: 18 }}>
@@ -93,7 +93,7 @@ export default function Enrollments() {
           <div className="class-picker">
             {classes.length === 0 ? (
               <div className="empty" style={{ padding: '18px 0' }}>
-                <strong>No classes yet</strong>Create a class on the Classes page first.
+                <strong>Tiada kelas lagi</strong>Cipta satu kelas di halaman Kelas dahulu.
               </div>
             ) : (
               classes.map((c) => (
@@ -105,7 +105,7 @@ export default function Enrollments() {
                 >
                   <span className="name">{c.name}</span>
                   <span className="meta">
-                    {c.level || 'No level set'} · {counts[c.id] || 0} student{counts[c.id] === 1 ? '' : 's'}
+                    {c.level || 'Tiada tahap ditetapkan'} · {counts[c.id] || 0} pelajar
                   </span>
                 </button>
               ))
@@ -117,19 +117,19 @@ export default function Enrollments() {
       {selectedClass && (
         <div className="card">
           <div className="card-head">
-            <h3>{selectedClass.name} · {roster.length} student{roster.length === 1 ? '' : 's'}</h3>
+            <h3>{selectedClass.name} · {roster.length} pelajar</h3>
             <button className="btn btn-primary btn-sm" onClick={openEnroll}>+ Enroll student</button>
           </div>
           <DataTable
             columns={[
-              { key: 'name', label: 'Student', render: (r) => r.student?.name || '—' },
-              { key: 'standard', label: 'Standard', render: (r) => r.student?.standard || '—' },
-              { key: 'school', label: 'School', render: (r) => r.student?.school || '—' },
-              { key: 'enrolled_at', label: 'Enrolled', render: (r) => new Date(r.enrolled_at).toLocaleDateString() },
+              { key: 'name', label: 'Pelajar', render: (r) => r.student?.name || '—' },
+              { key: 'standard', label: 'Darjah/Tingkatan', render: (r) => r.student?.standard || '—' },
+              { key: 'school', label: 'Sekolah', render: (r) => r.student?.school || '—' },
+              { key: 'enrolled_at', label: 'Tarikh Daftar', render: (r) => new Date(r.enrolled_at).toLocaleDateString() },
             ]}
             rows={roster}
-            emptyTitle="No students enrolled"
-            emptyHint="Enroll a student to get started."
+            emptyTitle="Tiada pelajar berdaftar"
+            emptyHint="Daftarkan seorang pelajar untuk bermula."
             actions={(r) => <button className="btn btn-ghost btn-sm btn-danger" onClick={() => unenroll(r)}>Remove</button>}
           />
         </div>
@@ -137,7 +137,7 @@ export default function Enrollments() {
 
       {open && selectedClass && (
         <Modal
-          title={`Enroll student into ${selectedClass.name}`}
+          title={`Daftarkan pelajar ke ${selectedClass.name}`}
           onClose={() => setOpen(false)}
           footer={
             <>
@@ -148,9 +148,9 @@ export default function Enrollments() {
         >
           <form id="enroll-form" onSubmit={enroll}>
             <div className="field">
-              <label>Student</label>
+              <label>Pelajar</label>
               <select required value={pickStudentId} onChange={(e) => setPickStudentId(e.target.value)}>
-                <option value="">Select a student…</option>
+                <option value="">Pilih seorang pelajar…</option>
                 {candidates.map((s) => (
                   <option key={s.id} value={s.id}>{s.name}{s.standard ? ` (${s.standard})` : ''}</option>
                 ))}
@@ -160,15 +160,15 @@ export default function Enrollments() {
             {candidates.length === 0 && (
               <p className="paste-note">
                 {selectedClass.level
-                  ? `No unenrolled students match "${selectedClass.level}".`
-                  : 'No students available to enroll.'}
+                  ? `Tiada pelajar belum berdaftar yang sepadan dengan "${selectedClass.level}".`
+                  : 'Tiada pelajar tersedia untuk didaftarkan.'}
               </p>
             )}
 
             {selectedClass.level && (
               <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--ink-soft)' }}>
                 <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />
-                Show all students (ignore "{selectedClass.level}" filter)
+                Tunjukkan semua pelajar (abaikan tapisan "{selectedClass.level}")
               </label>
             )}
           </form>

@@ -48,23 +48,23 @@ export default function Teachers() {
   }
 
   async function remove(t) {
-    if (!confirm(`Delete ${t.name}? Their classes will be left unassigned.`)) return
+    if (!confirm(`Padam ${t.name}? Kelas mereka akan menjadi tiada guru ditugaskan.`)) return
     const { error } = await supabase.from('teachers').delete().eq('id', t.id)
     if (error) return alert(error.message)
     load()
   }
 
   const columns = [
-    { key: 'name', label: 'Name' },
-    { key: 'subjects', label: 'Subjects', render: (r) => (r.subjects || []).join(', ') || '—' },
-    { key: 'email', label: 'Email' },
-    { key: 'phone', label: 'Phone' },
+    { key: 'name', label: 'Nama' },
+    { key: 'subjects', label: 'Subjek', render: (r) => (r.subjects || []).join(', ') || '—' },
+    { key: 'email', label: 'E-mel' },
+    { key: 'phone', label: 'Telefon' },
   ]
 
   return (
     <>
       <div className="page-head">
-        <div><h1>Teachers</h1><p>{rows.length} teaching staff.</p></div>
+        <div><h1>Guru</h1><p>{rows.length} kakitangan pengajar.</p></div>
         <button className="btn btn-primary" onClick={openCreate}>+ Add teacher</button>
       </div>
 
@@ -72,8 +72,8 @@ export default function Teachers() {
         <DataTable
           columns={columns}
           rows={rows}
-          emptyTitle="No teachers yet"
-          emptyHint="Add a teacher, then assign them to classes."
+          emptyTitle="Tiada guru lagi"
+          emptyHint="Tambah seorang guru, kemudian tugaskan mereka ke kelas."
           actions={(r) => (
             <>
               <button className="btn btn-ghost btn-sm" onClick={() => openEdit(r)}>Edit</button>
@@ -85,7 +85,7 @@ export default function Teachers() {
 
       {open && (
         <Modal
-          title={editingId ? 'Edit teacher' : 'Add teacher'}
+          title={editingId ? 'Edit Guru' : 'Tambah Guru'}
           onClose={() => setOpen(false)}
           footer={
             <>
@@ -96,21 +96,21 @@ export default function Teachers() {
         >
           <form id="teacher-form" onSubmit={save}>
             <div className="field">
-              <label>Name</label>
+              <label>Nama</label>
               <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
             </div>
             <div className="field">
-              <label>Subjects <span style={{ fontWeight: 400 }}>(comma-separated)</span></label>
-              <input placeholder="Mathematics, Physics" value={form.subjects}
+              <label>Subjek <span style={{ fontWeight: 400 }}>(dipisah dengan koma)</span></label>
+              <input placeholder="Matematik, Fizik" value={form.subjects}
                 onChange={(e) => setForm({ ...form, subjects: e.target.value })} />
             </div>
             <div className="field-row">
               <div className="field">
-                <label>Email</label>
+                <label>E-mel</label>
                 <input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
               </div>
               <div className="field">
-                <label>Phone</label>
+                <label>Telefon</label>
                 <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
               </div>
             </div>

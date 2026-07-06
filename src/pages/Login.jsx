@@ -24,18 +24,18 @@ export default function Login() {
     <div className="auth-wrap">
       <div className="auth-card">
         <div className="brand"><span className="dot" />Centre</div>
-        <p className="auth-sub">Sign in to manage your tuition centre.</p>
+        <p className="auth-sub">Log masuk untuk mengurus pusat tuisyen anda.</p>
 
         {error && <div className="auth-err">{error}</div>}
 
         <form onSubmit={handleSubmit}>
           <div className="field">
-            <label>Email</label>
+            <label>E-mel</label>
             <input type="email" value={email} required
-              onChange={(e) => setEmail(e.target.value)} placeholder="you@centre.com" />
+              onChange={(e) => setEmail(e.target.value)} placeholder="anda@centre.com" />
           </div>
           <div className="field">
-            <label>Password</label>
+            <label>Kata Laluan</label>
             <input type="password" value={password} required
               onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" />
           </div>
@@ -45,7 +45,7 @@ export default function Login() {
         </form>
 
         <p className="auth-sub" style={{ marginTop: 18, fontSize: 12.5 }}>
-          No account yet? Create users in Supabase → Authentication → Users.
+          Belum ada akaun? Cipta pengguna di Supabase → Authentication → Users.
         </p>
       </div>
     </div>

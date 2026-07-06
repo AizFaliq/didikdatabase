@@ -81,7 +81,7 @@ export default function Students() {
   function detectFromPaste() {
     const { fields, subjects, matched } = parseRegistration(pasteText)
     if (matched === 0) {
-      return alert("Couldn't find any details in that text. Paste the full registration message, including the labels like \"Nama Penuh Pelajar:\".")
+      return alert("Tiada butiran dikesan dalam teks itu. Tampal keseluruhan mesej pendaftaran, termasuk label seperti \"Nama Penuh Pelajar:\".")
     }
     setForm({ ...BLANK, ...fields })
     setDetected({ count: matched, subjects })
@@ -118,18 +118,18 @@ export default function Students() {
   }
 
   async function remove(student) {
-    if (!confirm(`Delete ${student.name}? This also removes their enrollments and invoices.`)) return
+    if (!confirm(`Padam ${student.name}? Ini turut mengalih keluar pendaftaran dan invois mereka.`)) return
     const { error } = await supabase.from('students').delete().eq('id', student.id)
     if (error) return alert(error.message)
     load()
   }
 
   const columns = [
-    { key: 'name', label: 'Name', render: (r) => <Link to={`/students/${r.id}`} style={{ color: 'var(--primary)', fontWeight: 500 }}>{r.name}</Link> },
-    { key: 'standard', label: 'Standard', render: (r) => r.standard || (r.age ? `Age ${r.age}` : '—') },
-    { key: 'school', label: 'School', render: (r) => r.school || '—' },
-    { key: 'father', label: 'Father', render: (r) => <ParentCell name={r.father_name || r.parent_name} phone={r.father_phone || r.parent_phone} /> },
-    { key: 'mother', label: 'Mother', render: (r) => <ParentCell name={r.mother_name} phone={r.mother_phone} /> },
+    { key: 'name', label: 'Nama', render: (r) => <Link to={`/students/${r.id}`} style={{ color: 'var(--primary)', fontWeight: 500 }}>{r.name}</Link> },
+    { key: 'standard', label: 'Darjah/Tingkatan', render: (r) => r.standard || (r.age ? `Umur ${r.age}` : '—') },
+    { key: 'school', label: 'Sekolah', render: (r) => r.school || '—' },
+    { key: 'father', label: 'Bapa', render: (r) => <ParentCell name={r.father_name || r.parent_name} phone={r.father_phone || r.parent_phone} /> },
+    { key: 'mother', label: 'Ibu', render: (r) => <ParentCell name={r.mother_name} phone={r.mother_phone} /> },
   ]
 
   // Footer buttons differ per tab: paste tab detects, manual tab saves.
@@ -149,7 +149,7 @@ export default function Students() {
   return (
     <>
       <div className="page-head">
-        <div><h1>Students</h1><p>{rows.length} student{rows.length === 1 ? '' : 's'} on record.</p></div>
+        <div><h1>Pelajar</h1><p>{rows.length} pelajar direkodkan.</p></div>
         <button className="btn btn-primary" onClick={openCreate}>+ Add student</button>
       </div>
 
@@ -157,8 +157,8 @@ export default function Students() {
         <DataTable
           columns={columns}
           rows={loading ? [] : rows}
-          emptyTitle={loading ? 'Loading…' : 'No students yet'}
-          emptyHint={loading ? '' : 'Add your first student to begin.'}
+          emptyTitle={loading ? 'Memuatkan…' : 'Tiada pelajar lagi'}
+          emptyHint={loading ? '' : 'Tambah pelajar pertama anda untuk bermula.'}
           actions={(r) => (
             <>
               <button className="btn btn-ghost btn-sm" onClick={() => openEdit(r)}>Edit</button>
@@ -169,12 +169,12 @@ export default function Students() {
       </div>
 
       {open && (
-        <Modal title={editingId ? 'Edit student' : 'Add student'} onClose={() => setOpen(false)} footer={footer}>
+        <Modal title={editingId ? 'Edit Pelajar' : 'Tambah Pelajar'} onClose={() => setOpen(false)} footer={footer}>
           {/* Tab switcher only when adding a new student. */}
           {!editingId && (
             <div className="seg">
-              <button className={tab === 'manual' ? 'on' : ''} onClick={() => setTab('manual')}>Manual entry</button>
-              <button className={tab === 'paste' ? 'on' : ''} onClick={() => setTab('paste')}>Paste from WhatsApp</button>
+              <button className={tab === 'manual' ? 'on' : ''} onClick={() => setTab('manual')}>Masukan Manual</button>
+              <button className={tab === 'paste' ? 'on' : ''} onClick={() => setTab('paste')}>Tampal dari WhatsApp</button>
             </div>
           )}
 
@@ -182,8 +182,8 @@ export default function Students() {
           {tab === 'paste' && (
             <div>
               <p className="paste-note" style={{ marginTop: 0 }}>
-                Paste the full registration message from WhatsApp. We'll detect the student's
-                details automatically — you can review and edit before saving.
+                Tampal keseluruhan mesej pendaftaran dari WhatsApp. Kami akan mengesan butiran
+                pelajar secara automatik — anda boleh semak dan edit sebelum menyimpan.
               </p>
               <textarea
                 rows="10"
@@ -199,73 +199,73 @@ export default function Students() {
             <form id="student-form" onSubmit={save}>
               {detected && (
                 <div className="paste-banner">
-                  Detected {detected.count} field{detected.count === 1 ? '' : 's'}. Please review below, then save.
+                  {detected.count} medan dikesan. Sila semak di bawah, kemudian simpan.
                   {detected.subjects.length > 0 && (
                     <div style={{ marginTop: 6, fontWeight: 400 }}>
-                      Subjects found: {detected.subjects.join(', ')} — create these as classes and enrol the
-                      student from the Enrollments page (subjects aren't stored on the student record).
+                      Subjek dijumpai: {detected.subjects.join(', ')} — cipta subjek ini sebagai kelas dan
+                      daftarkan pelajar dari halaman Pendaftaran (subjek tidak disimpan pada rekod pelajar).
                     </div>
                   )}
                 </div>
               )}
 
               <div className="field">
-                <label>Full name</label>
+                <label>Nama penuh</label>
                 <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
               </div>
               <div className="field-row">
                 <div className="field">
-                  <label>Standard / Form</label>
+                  <label>Darjah / Tingkatan</label>
                   <input value={form.standard} placeholder="Darjah 5" onChange={(e) => setForm({ ...form, standard: e.target.value })} />
                 </div>
                 <div className="field">
-                  <label>Age</label>
+                  <label>Umur</label>
                   <input type="number" min="3" max="25" value={form.age} onChange={(e) => setForm({ ...form, age: e.target.value })} />
                 </div>
               </div>
               <div className="field-row">
                 <div className="field">
-                  <label>School</label>
+                  <label>Sekolah</label>
                   <input value={form.school} onChange={(e) => setForm({ ...form, school: e.target.value })} />
                 </div>
                 <div className="field">
-                  <label>Start date</label>
+                  <label>Tarikh mula</label>
                   <input type="date" value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} />
                 </div>
               </div>
               <div className="field">
-                <label>Home address</label>
+                <label>Alamat rumah</label>
                 <textarea rows="2" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
               </div>
 
-              <div className="form-divider">Father</div>
+              <div className="form-divider">Bapa</div>
               <div className="field">
-                <label>Name</label>
+                <label>Nama</label>
                 <input value={form.father_name} onChange={(e) => setForm({ ...form, father_name: e.target.value })} />
               </div>
               <div className="field-row">
                 <div className="field">
-                  <label>Phone</label>
+                  <label>Telefon</label>
                   <input value={form.father_phone} onChange={(e) => setForm({ ...form, father_phone: e.target.value })} />
                 </div>
                 <div className="field">
-                  <label>Email</label>
+                  <label>E-mel</label>
                   <input type="email" value={form.father_email} onChange={(e) => setForm({ ...form, father_email: e.target.value })} />
                 </div>
               </div>
 
-              <div className="form-divider">Mother</div>
+              <div className="form-divider">Ibu</div>
               <div className="field">
-                <label>Name</label>
+                <label>Nama</label>
                 <input value={form.mother_name} onChange={(e) => setForm({ ...form, mother_name: e.target.value })} />
               </div>
               <div className="field-row">
                 <div className="field">
-                  <label>Phone</label>
+                  <label>Telefon</label>
                   <input value={form.mother_phone} onChange={(e) => setForm({ ...form, mother_phone: e.target.value })} />
                 </div>
                 <div className="field">
-                  <label>Email</label>
+                  <label>E-mel</label>
                   <input type="email" value={form.mother_email} onChange={(e) => setForm({ ...form, mother_email: e.target.value })} />
                 </div>
               </div>

@@ -47,7 +47,7 @@ export default function Billing() {
   }
 
   async function removeInvoice(inv) {
-    if (!confirm('Delete this invoice and its payments?')) return
+    if (!confirm('Padam invois ini beserta bayarannya?')) return
     await supabase.from('invoices').delete().eq('id', inv.id)
     load()
   }
@@ -80,17 +80,17 @@ export default function Billing() {
   }
 
   const columns = [
-    { key: 'student', label: 'Student', render: (r) => r.student?.name || '—' },
-    { key: 'description', label: 'Description', render: (r) => r.description || '—' },
-    { key: 'amount', label: 'Amount', numeric: true, render: (r) => RM(r.amount) },
-    { key: 'due_date', label: 'Due', render: (r) => r.due_date || '—' },
+    { key: 'student', label: 'Pelajar', render: (r) => r.student?.name || '—' },
+    { key: 'description', label: 'Keterangan', render: (r) => r.description || '—' },
+    { key: 'amount', label: 'Jumlah', numeric: true, render: (r) => RM(r.amount) },
+    { key: 'due_date', label: 'Tarikh Cukup Tempoh', render: (r) => r.due_date || '—' },
     { key: 'status', label: 'Status', render: (r) => <StatusPill status={r.status} /> },
   ]
 
   return (
     <>
       <div className="page-head">
-        <div><h1>Billing</h1><p>{rows.length} invoice{rows.length === 1 ? '' : 's'}.</p></div>
+        <div><h1>Bil</h1><p>{rows.length} invois.</p></div>
         <button className="btn btn-primary" onClick={openInvoice}>+ Create invoice</button>
       </div>
 
@@ -98,8 +98,8 @@ export default function Billing() {
         <DataTable
           columns={columns}
           rows={rows}
-          emptyTitle="No invoices yet"
-          emptyHint="Create an invoice for a student to track fees."
+          emptyTitle="Tiada invois lagi"
+          emptyHint="Cipta invois untuk seorang pelajar bagi menjejak yuran."
           actions={(r) => (
             <>
               {r.status === 'unpaid' && (
@@ -125,25 +125,25 @@ export default function Billing() {
         >
           <form id="invoice-form" onSubmit={saveInvoice}>
             <div className="field">
-              <label>Student</label>
+              <label>Pelajar</label>
               <select required value={invoiceForm.student_id} onChange={(e) => setInvoiceForm({ ...invoiceForm, student_id: e.target.value })}>
-                <option value="">Select a student…</option>
+                <option value="">Pilih seorang pelajar…</option>
                 {students.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
             </div>
             <div className="field">
-              <label>Description</label>
-              <input value={invoiceForm.description} placeholder="March tuition fees"
+              <label>Keterangan</label>
+              <input value={invoiceForm.description} placeholder="Yuran tuisyen Mac"
                 onChange={(e) => setInvoiceForm({ ...invoiceForm, description: e.target.value })} />
             </div>
             <div className="field-row">
               <div className="field">
-                <label>Amount (RM)</label>
+                <label>Jumlah (RM)</label>
                 <input type="number" min="0" step="0.01" required value={invoiceForm.amount}
                   onChange={(e) => setInvoiceForm({ ...invoiceForm, amount: e.target.value })} />
               </div>
               <div className="field">
-                <label>Due date</label>
+                <label>Tarikh cukup tempoh</label>
                 <input type="date" value={invoiceForm.due_date}
                   onChange={(e) => setInvoiceForm({ ...invoiceForm, due_date: e.target.value })} />
               </div>
@@ -165,17 +165,17 @@ export default function Billing() {
           }
         >
           <p style={{ marginTop: 0, color: 'var(--ink-soft)' }}>
-            {payTarget.student?.name} · {payTarget.description || 'Invoice'} · {RM(payTarget.amount)}
+            {payTarget.student?.name} · {payTarget.description || 'Invois'} · {RM(payTarget.amount)}
           </p>
           <form id="payment-form" onSubmit={savePayment}>
             <div className="field-row">
               <div className="field">
-                <label>Amount (RM)</label>
+                <label>Jumlah (RM)</label>
                 <input type="number" min="0" step="0.01" required value={payForm.amount}
                   onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })} />
               </div>
               <div className="field">
-                <label>Method</label>
+                <label>Kaedah</label>
                 <select value={payForm.method} onChange={(e) => setPayForm({ ...payForm, method: e.target.value })}>
                   <option value="cash">Cash</option>
                   <option value="transfer">Bank transfer</option>

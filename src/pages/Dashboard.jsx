@@ -42,20 +42,20 @@ export default function Dashboard() {
     <>
       <div className="page-head">
         <div>
-          <h1>Dashboard</h1>
-          <p>A snapshot of the centre right now.</p>
+          <h1>Papan Pemuka</h1>
+          <p>Gambaran ringkas pusat tuisyen anda sekarang.</p>
         </div>
       </div>
 
       <div className="stat-grid">
-        <StatCard label="Total students" value={loading ? '—' : stats.students} sub="Enrolled records" />
-        <StatCard label="Active classes" value={loading ? '—' : stats.classes} sub="Scheduled classes" />
-        <StatCard label="Revenue this month" value={loading ? '—' : RM(stats.revenue)} sub="Payments received" accent="paid" />
-        <StatCard label="Unpaid invoices" value={loading ? '—' : RM(stats.unpaid)} sub="Outstanding balance" accent="unpaid" />
+        <StatCard label="Jumlah Pelajar" value={loading ? '—' : stats.students} sub="Rekod berdaftar" />
+        <StatCard label="Kelas Aktif" value={loading ? '—' : stats.classes} sub="Kelas dijadualkan" />
+        <StatCard label="Hasil Bulan Ini" value={loading ? '—' : RM(stats.revenue)} sub="Bayaran diterima" accent="paid" />
+        <StatCard label="Invois Belum Dibayar" value={loading ? '—' : RM(stats.unpaid)} sub="Baki tertunggak" accent="unpaid" />
       </div>
 
       <div className="card">
-        <div className="card-head"><h3>Payments received — last 6 months</h3></div>
+        <div className="card-head"><h3>Bayaran diterima — 6 bulan lepas</h3></div>
         <div style={{ padding: '18px 14px 8px', height: 280 }}>
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={chart}>
@@ -84,7 +84,7 @@ function buildMonthlySeries(payments) {
   const now = new Date()
   for (let i = 5; i >= 0; i--) {
     const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
-    months.push({ key: `${d.getFullYear()}-${d.getMonth()}`, month: d.toLocaleString('en', { month: 'short' }), total: 0 })
+    months.push({ key: `${d.getFullYear()}-${d.getMonth()}`, month: d.toLocaleString('ms', { month: 'short' }), total: 0 })
   }
   payments.forEach((p) => {
     const d = new Date(p.paid_at)

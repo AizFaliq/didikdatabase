@@ -2,13 +2,13 @@ import { NavLink, Outlet } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 
 const NAV = [
-  { to: '/',            label: 'Dashboard',   ico: '◧' },
-  { to: '/students',    label: 'Students',    ico: '☺' },
-  { to: '/teachers',    label: 'Teachers',    ico: '✦' },
-  { to: '/classes',     label: 'Classes',     ico: '▤' },
-  { to: '/enrollments', label: 'Enrollments', ico: '⇄' },
-  { to: '/attendance',  label: 'Attendance',  ico: '✓' },
-  { to: '/billing',     label: 'Billing',     ico: '＄' },
+  { to: '/',            label: 'Papan Pemuka', ico: '◧' },
+  { to: '/students',    label: 'Pelajar',      ico: '☺' },
+  { to: '/teachers',    label: 'Guru',         ico: '✦' },
+  { to: '/classes',     label: 'Kelas',        ico: '▤' },
+  { to: '/enrollments', label: 'Pendaftaran',  ico: '⇄' },
+  { to: '/attendance',  label: 'Kehadiran',    ico: '✓' },
+  { to: '/billing',     label: 'Bil',          ico: '＄' },
 ]
 
 export default function Layout() {
@@ -26,8 +26,8 @@ export default function Layout() {
           ))}
         </nav>
         <div className="sidebar-foot">
-          <div className="who">{profile?.full_name || 'Signed in'}</div>
-          <div className="role">{profile?.role || 'staff'}</div>
+          <div className="who">{profile?.full_name || 'Telah log masuk'}</div>
+          <div className="role">{profile?.role || 'kakitangan'}</div>
           <button className="btn btn-ghost btn-sm" style={{ marginTop: 8, paddingLeft: 0 }} onClick={signOut}>
             Sign out
           </button>

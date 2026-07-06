@@ -4,8 +4,8 @@ export default function DataTable({ columns, rows, actions, emptyTitle, emptyHin
   if (!rows?.length) {
     return (
       <div className="empty">
-        <strong>{emptyTitle || 'Nothing here yet'}</strong>
-        {emptyHint || 'Add your first record to get started.'}
+        <strong>{emptyTitle || 'Tiada apa-apa di sini lagi'}</strong>
+        {emptyHint || 'Tambah rekod pertama anda untuk bermula.'}
       </div>
     )
   }

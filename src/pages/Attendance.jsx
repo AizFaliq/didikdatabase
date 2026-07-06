@@ -145,7 +145,7 @@ export default function Attendance() {
   }
 
   async function reopenSession() {
-    if (!confirm('Reopen this session? Attendance can be marked again.')) return
+    if (!confirm('Buka semula sesi ini? Kehadiran boleh ditanda semula.')) return
     const { error } = await supabase
       .from('class_cancellations')
       .delete()
@@ -180,7 +180,7 @@ export default function Attendance() {
 
     setSaving(false)
     if (error || teacherError) return alert((error || teacherError).message)
-    alert('Attendance saved.')
+    alert('Kehadiran disimpan.')
   }
 
   const presentCount = Object.values(marks).filter((v) => v === 'present').length
@@ -199,7 +199,7 @@ export default function Attendance() {
   return (
     <>
       <div className="page-head">
-        <div><h1>Attendance</h1><p>Pick a date, pick a class, mark who showed up.</p></div>
+        <div><h1>Kehadiran</h1><p>Pilih tarikh, pilih kelas, tanda siapa yang hadir.</p></div>
       </div>
 
       <div className="card" style={{ marginBottom: 18 }}>
@@ -212,7 +212,7 @@ export default function Attendance() {
             <button
               type="button"
               className="btn btn-sm btn-icon"
-              title="Pick a date"
+              title="Pilih tarikh"
               onClick={() => dateInputRef.current?.showPicker?.() ?? dateInputRef.current?.focus()}
             >
               📅 Pick date
@@ -230,7 +230,7 @@ export default function Attendance() {
           <div className="class-picker">
             {classesToday.length === 0 ? (
               <div className="empty" style={{ padding: '18px 0' }}>
-                <strong>No classes scheduled</strong>No classes run on this day.
+                <strong>Tiada kelas dijadualkan</strong>Tiada kelas berjalan pada hari ini.
               </div>
             ) : (
               classesToday.map((c) => (
@@ -242,8 +242,8 @@ export default function Attendance() {
                 >
                   <span className="name">
                     {c.name}
-                    {isOngoing(c) && <span className="now-tag">Now</span>}
-                    {c.id in cancelledMap && <span className="cancel-tag">Cancelled</span>}
+                    {isOngoing(c) && <span className="now-tag">Sekarang</span>}
+                    {c.id in cancelledMap && <span className="cancel-tag">Dibatalkan</span>}
                   </span>
                   <span className="meta">
                     {c.subject || '—'} · {c.start_time?.slice(0, 5) || ''}{c.end_time ? `–${c.end_time.slice(0, 5)}` : ''}
@@ -260,7 +260,7 @@ export default function Attendance() {
           <div className="card-head">
             <h3>
               {selectedClass.name}
-              {isCancelled ? ' · Cancelled' : ` · ${students.length} student${students.length === 1 ? '' : 's'} · ${presentCount} present`}
+              {isCancelled ? ' · Dibatalkan' : ` · ${students.length} pelajar · ${presentCount} present`}
             </h3>
             {isCancelled ? (
               <button className="btn btn-sm" onClick={reopenSession}>Reopen session</button>
@@ -277,11 +277,11 @@ export default function Attendance() {
           {showCancelForm && !isCancelled && (
             <div className="cancel-form">
               <div className="field" style={{ marginBottom: 0, flex: 1, minWidth: 200 }}>
-                <label>Reason (holiday, teacher unavailable, etc.)</label>
+                <label>Sebab (cuti, guru tiada, dll.)</label>
                 <input
                   value={cancelReason}
                   onChange={(e) => setCancelReason(e.target.value)}
-                  placeholder="e.g. Public holiday"
+                  placeholder="cth. Cuti umum"
                   autoFocus
                 />
               </div>
@@ -294,15 +294,15 @@ export default function Attendance() {
 
           {isCancelled ? (
             <div className="empty">
-              <strong>This session is cancelled</strong>
-              {cancelledMap[classId] || 'No reason given.'}
+              <strong>Sesi ini dibatalkan</strong>
+              {cancelledMap[classId] || 'Tiada sebab diberikan.'}
             </div>
           ) : (
             <>
               <div className="teacher-row">
                 <div>
-                  <div className="detail-label">Teacher</div>
-                  <div className="detail-value">{selectedClass.teacher?.name || 'Unassigned'}</div>
+                  <div className="detail-label">Guru</div>
+                  <div className="detail-value">{selectedClass.teacher?.name || 'Tiada guru ditugaskan'}</div>
                 </div>
                 <StatusPill status={teacherStatus} />
                 <button className="btn btn-sm" onClick={toggleTeacher}>
@@ -310,21 +310,21 @@ export default function Attendance() {
                 </button>
                 {teacherStatus === 'absent' && (
                   <div className="field" style={{ marginBottom: 0, flex: 1, minWidth: 200 }}>
-                    <label>Replacement teacher</label>
+                    <label>Guru ganti</label>
                     <input
                       value={replacementTeacher}
                       onChange={(e) => setReplacementTeacher(e.target.value)}
-                      placeholder="Name of covering teacher"
+                      placeholder="Nama guru ganti"
                     />
                   </div>
                 )}
               </div>
 
               {students.length === 0 ? (
-                <div className="empty"><strong>No students enrolled</strong>Enroll students in this class first.</div>
+                <div className="empty"><strong>Tiada pelajar berdaftar</strong>Daftarkan pelajar dalam kelas ini dahulu.</div>
               ) : (
                 <table>
-                  <thead><tr><th>Student</th><th>Status</th><th style={{ textAlign: 'right' }}>Toggle</th></tr></thead>
+                  <thead><tr><th>Pelajar</th><th>Status</th><th style={{ textAlign: 'right' }}>Toggle</th></tr></thead>
                   <tbody>
                     {students.map((s) => (
                       <tr key={s.id}>
