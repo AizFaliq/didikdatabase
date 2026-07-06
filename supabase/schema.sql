@@ -140,9 +140,10 @@ create table if not exists public.payments (
 );
 
 -- ---------- Row Level Security ----------
--- MVP policy: any authenticated (logged-in) user can read/write.
--- Role-based restrictions (e.g. teachers read-only on billing) are
--- listed in the README as a post-MVP hardening step.
+-- Admins (profiles.role = 'admin') can read/write everything below.
+-- Teacher logins are scoped to the one staff record they're linked to via
+-- profiles.teacher_id: full access to their own class(es)' attendance/
+-- expenses, read-only elsewhere, no access to billing at all.
 alter table public.profiles    enable row level security;
 alter table public.students    enable row level security;
 alter table public.teachers    enable row level security;
@@ -155,16 +156,10 @@ alter table public.class_expenses enable row level security;
 alter table public.invoices    enable row level security;
 alter table public.payments    enable row level security;
 
--- profiles: a user can read all profiles but only update their own;
--- admins can additionally update any profile (needed to link a login to a
--- teacher record from the Teachers page).
-create policy "profiles_read"         on public.profiles for select to authenticated using (true);
-create policy "profiles_update"       on public.profiles for update to authenticated using (auth.uid() = id);
-create policy "profiles_admin_update" on public.profiles for update to authenticated using (public.is_admin());
-
 -- Role check used by the policies below. A plain (non security-definer)
--- function is fine here because profiles_read already lets any authenticated
--- user read the profiles table, including their own row.
+-- function is fine here because profiles_read (below) already lets any
+-- authenticated user read the profiles table, including their own row.
+-- Must be defined before any policy references it.
 create or replace function public.is_admin()
 returns boolean
 language sql
@@ -174,6 +169,13 @@ as $$
     select 1 from public.profiles where id = auth.uid() and role = 'admin'
   );
 $$;
+
+-- profiles: a user can read all profiles but only update their own;
+-- admins can additionally update any profile (needed to link a login to a
+-- teacher record from the Teachers page).
+create policy "profiles_read"         on public.profiles for select to authenticated using (true);
+create policy "profiles_update"       on public.profiles for update to authenticated using (auth.uid() = id);
+create policy "profiles_admin_update" on public.profiles for update to authenticated using (public.is_admin());
 
 -- The staff record (teachers.id) linked to the current login, if any.
 create or replace function public.my_teacher_id()

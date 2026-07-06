@@ -12,12 +12,18 @@ attendance, and billing for a tuition centre.
 ## 1. Set up Supabase
 
 1. Create a project at [supabase.com](https://supabase.com).
-2. Open **SQL Editor**, paste the contents of `supabase/schema.sql`, and run it.
-   This creates all tables, foreign keys, the `profiles`/role system, and Row
-   Level Security policies.
-3. Create your first user under **Authentication → Users → Add user**
-   (set a password; "Auto Confirm User" on). A `profiles` row is created
-   automatically by a trigger.
+2. Open **SQL Editor**, paste the contents of `supabase/schema.sql`, and run
+   it once, top-to-bottom. This creates all tables, foreign keys, the
+   `profiles`/role system, and Row Level Security policies. It's written as a
+   one-shot fresh-install script — **do not re-run it on a database that's
+   already been provisioned**, since its `create policy` statements aren't
+   idempotent (they'll fail with "policy already exists"). Schema changes to
+   an existing database should be applied as individual, idempotent SQL
+   snippets instead.
+3. Create your first user under **Authentication → Users → Add user**. The
+   email doesn't need to be real/deliverable — just check **"Auto Confirm
+   User"** so no confirmation email is required. A `profiles` row is created
+   automatically by a trigger, defaulting to `role = 'teacher'`.
 4. To make that user an **admin**, run in SQL Editor:
    ```sql
    update public.profiles set role = 'admin'
@@ -25,6 +31,24 @@ attendance, and billing for a tuition centre.
    ```
 5. Copy your **Project URL** and **anon public key** from
    **Project Settings → API**.
+6. Optional: `schema.sql` ends with a seed-data block inserting two
+   placeholder teachers — remove it first if you don't want example data.
+
+### Roles
+
+- **admin** — full access to every section.
+- **teacher** (referred to as "user" in the UI) — restricted to Attendance and
+  Kelas Bulanan (Monthly Classes), and only for the class(es) linked to their
+  own staff record via `profiles.teacher_id`. Enforced both in the UI
+  (`Layout.jsx` hides/redirects other routes) and in the database via RLS —
+  the RLS is what actually matters; the UI restriction is just convenience.
+
+There is no self-signup. To add a teacher login after initial setup:
+1. Create the user the same way as step 3 above (defaults to `role = 'teacher'`).
+2. Go to the **Guru** (Teachers) page → edit the relevant teacher → pick their
+   login from the **Login account** dropdown. This sets `profiles.teacher_id`,
+   which scopes their Attendance/Kelas Bulanan view down to just their own
+   class(es). Until linked, that login sees zero classes (fails closed).
 
 ## 2. Run locally
 
@@ -61,11 +85,12 @@ src/
     Dashboard.jsx           # stat cards + 6-month payments chart
     Students.jsx            # full CRUD example
     StudentProfile.jsx      # profile + enrolled classes + invoices
-    Teachers.jsx            # CRUD + subject assignment
+    Teachers.jsx            # CRUD + subject assignment + login-account linking
     Classes.jsx             # CRUD + teacher assign + view roster
     Enrollments.jsx         # student <-> class join management
-    Attendance.jsx          # mark present/absent per session
-    Billing.jsx             # invoices + record payments
+    Attendance.jsx          # mark present/absent per session (role-scoped)
+    MonthlyClasses.jsx      # Kelas Bulanan: hours/payment/materials per teacher per month
+    Billing.jsx             # invoices + record payments (admin only)
 supabase/schema.sql         # run this once in Supabase
 ```
 
@@ -76,8 +101,9 @@ supabase/schema.sql         # run this once in Supabase
 - **Toasts instead of `alert()`** and inline form validation.
 - **Partial payments:** sum `payments.amount` per invoice and mark `paid` only
   when the total covers the invoice; show a running balance.
-- **Role-based UI + policies:** hide Billing edits from teachers and tighten the
-  RLS policies (e.g. teachers can only read classes they're assigned to).
+- **Real pay rates:** Kelas Bulanan currently uses one flat `RATE_PER_HOUR`
+  placeholder (`MonthlyClasses.jsx`) for every teacher/subject — swap for a
+  real per-teacher or per-subject rate once the actual pay structure is decided.
 - **Search, sorting, and pagination** on the tables once data grows.
 - **Attendance history** view per student, and attendance-rate stats.
 - **Soft deletes** (`deleted_at`) so records can be restored.
