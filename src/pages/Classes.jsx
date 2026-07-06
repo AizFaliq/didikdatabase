@@ -66,6 +66,36 @@ export default function Classes() {
     setRoster({ class: c, students: (data || []).map((e) => e.student).filter(Boolean) })
   }
 
+  // Unenroll every student from one class — e.g. a class carries over into
+  // the new year but its roster needs to start empty again.
+  async function resetClassEnrollments(c) {
+    const { count } = await supabase
+      .from('enrollments')
+      .select('*', { count: 'exact', head: true })
+      .eq('class_id', c.id)
+    if (!count) return alert(`"${c.name}" has no students enrolled.`)
+    if (!confirm(`Remove all ${count} student${count === 1 ? '' : 's'} from "${c.name}"? This cannot be undone.`)) return
+    const { error } = await supabase.from('enrollments').delete().eq('class_id', c.id)
+    if (error) return alert(error.message)
+    if (roster?.class.id === c.id) setRoster({ class: c, students: [] })
+    alert(`Removed all students from "${c.name}".`)
+  }
+
+  // Yearly reset — unenroll every student from every class in one go.
+  // Classes and student records themselves are untouched, only rosters.
+  async function resetAllEnrollments() {
+    const { count } = await supabase.from('enrollments').select('*', { count: 'exact', head: true })
+    if (!count) return alert('No enrollments to reset.')
+    if (!confirm(
+      `Yearly reset: remove ALL ${count} student enrollment${count === 1 ? '' : 's'} across every class?\n\n` +
+      `Classes and students are kept — only rosters are cleared. This cannot be undone.`
+    )) return
+    const { error } = await supabase.from('enrollments').delete().not('id', 'is', null)
+    if (error) return alert(error.message)
+    setRoster(null)
+    alert('All class rosters have been reset.')
+  }
+
   const columns = [
     { key: 'name', label: 'Class' },
     { key: 'subject', label: 'Subject' },
@@ -78,7 +108,12 @@ export default function Classes() {
     <>
       <div className="page-head">
         <div><h1>Classes</h1><p>{rows.length} class{rows.length === 1 ? '' : 'es'} scheduled.</p></div>
-        <button className="btn btn-primary" onClick={openCreate}>+ Create class</button>
+        <div className="row-actions">
+          <button className="btn btn-danger" onClick={resetAllEnrollments} title="Unenroll every student from every class">
+            Yearly reset
+          </button>
+          <button className="btn btn-primary" onClick={openCreate}>+ Create class</button>
+        </div>
       </div>
 
       <div className="card">
@@ -91,6 +126,7 @@ export default function Classes() {
             <>
               <button className="btn btn-ghost btn-sm" onClick={() => viewStudents(r)}>Students</button>
               <button className="btn btn-ghost btn-sm" onClick={() => openEdit(r)}>Edit</button>
+              <button className="btn btn-ghost btn-sm btn-danger" onClick={() => resetClassEnrollments(r)} title="Remove all students from this class">Reset</button>
               <button className="btn btn-ghost btn-sm btn-danger" onClick={() => remove(r)}>Delete</button>
             </>
           )}
@@ -156,7 +192,14 @@ export default function Classes() {
       {/* View students in class */}
       {roster && (
         <Modal title={`Students in ${roster.class.name}`} onClose={() => setRoster(null)}
-          footer={<button className="btn" onClick={() => setRoster(null)}>Close</button>}>
+          footer={
+            <>
+              <button className="btn btn-danger" onClick={() => resetClassEnrollments(roster.class)} disabled={!roster.students.length}>
+                Remove all students
+              </button>
+              <button className="btn" onClick={() => setRoster(null)}>Close</button>
+            </>
+          }>
           <DataTable
             columns={[{ key: 'name', label: 'Name' }, { key: 'school', label: 'School' }]}
             rows={roster.students}
