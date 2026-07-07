@@ -53,6 +53,19 @@ create table if not exists public.teachers (
 alter table public.profiles
   add column if not exists teacher_id uuid unique references public.teachers (id) on delete set null;
 
+-- teacher_subject_rates: the hourly rate privately agreed between the
+-- centre and a teacher for a given subject — pay varies per teacher and
+-- per subject, not a single flat rate. A teacher+subject with no row here
+-- is "rate not set" in Kelas Bulanan (RM0, flagged), not a guessed default.
+create table if not exists public.teacher_subject_rates (
+  id            uuid primary key default gen_random_uuid(),
+  teacher_id    uuid not null references public.teachers (id) on delete cascade,
+  subject       text not null,
+  rate_per_hour numeric not null check (rate_per_hour >= 0),
+  created_at    timestamptz not null default now(),
+  unique (teacher_id, subject)
+);
+
 create table if not exists public.classes (
   id          uuid primary key default gen_random_uuid(),
   name        text not null,
@@ -165,6 +178,7 @@ alter table public.class_cancellations enable row level security;
 alter table public.class_expenses enable row level security;
 alter table public.invoices    enable row level security;
 alter table public.payments    enable row level security;
+alter table public.teacher_subject_rates enable row level security;
 
 -- Role check used by the policies below. A plain (non security-definer)
 -- function is fine here because profiles_read (below) already lets any
@@ -226,6 +240,14 @@ create policy "teachers_admin_insert" on public.teachers for insert to authentic
 create policy "teachers_admin_update" on public.teachers for update to authenticated using (public.is_admin());
 create policy "teachers_admin_delete" on public.teachers for delete to authenticated using (public.is_admin());
 
+-- teacher_subject_rates: agreed pay is sensitive — admins manage every row,
+-- a teacher can only read their own (needed so their own Kelas Bulanan view
+-- computes the right pay), never another teacher's rate.
+create policy "teacher_subject_rates_admin_all" on public.teacher_subject_rates
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "teacher_subject_rates_self_read" on public.teacher_subject_rates
+  for select to authenticated using (teacher_id = public.my_teacher_id());
+
 -- classes: any authenticated user can read every class (a substitute needs
 -- to find and cover a class that isn't their own), only admins can write.
 create policy "classes_read" on public.classes for select to authenticated using (true);
@@ -251,19 +273,43 @@ begin
 end $$;
 
 -- ---------- storage: generated payment-claim slips (Kelas Bulanan) ----------
--- Private bucket, one folder per teacher (path: <teacher_id>/<file>.pdf).
--- A teacher can only reach their own folder; admins can reach every slip.
+-- Private bucket, organized by year/month so admin can browse a whole
+-- month's slips together (path: <year>/<month>/<teacher_id>-<file>.pdf).
+-- Privacy is scoped by filename (not folder) instead: a teacher can only
+-- reach objects whose filename starts with their own teacher id; admins
+-- can reach every slip.
 insert into storage.buckets (id, name, public)
 values ('slips', 'slips', false)
 on conflict (id) do nothing;
 
 create policy "slips_all" on storage.objects for all to authenticated
   using (bucket_id = 'slips' and (
-    public.is_admin() or (storage.foldername(name))[1] = public.my_teacher_id()::text
+    public.is_admin() or storage.filename(name) like (public.my_teacher_id()::text || '-%')
   ))
   with check (bucket_id = 'slips' and (
-    public.is_admin() or (storage.foldername(name))[1] = public.my_teacher_id()::text
+    public.is_admin() or storage.filename(name) like (public.my_teacher_id()::text || '-%')
   ));
+
+-- ---------- convenience views (Supabase Studio browsing, not used by the app) ----------
+-- attendance_readable: eyeballing raw attendance rows in Studio is confusing
+-- with just class_id/student_id — this surfaces the class and student names
+-- and puts them up front instead. Read-only; a plain view (not security
+-- definer) so it still respects the querying role's RLS on the base tables.
+drop view if exists public.attendance_readable;
+create view public.attendance_readable as
+select
+  c.name as class_name,
+  a.session_date,
+  s.name as student_name,
+  a.status,
+  a.id,
+  a.class_id,
+  a.student_id,
+  a.created_at
+from public.attendance a
+join public.classes c on c.id = a.class_id
+join public.students s on s.id = a.student_id
+order by a.session_date desc, c.name;
 
 -- ---------- optional seed data ----------
 insert into public.teachers (name, email, subjects) values

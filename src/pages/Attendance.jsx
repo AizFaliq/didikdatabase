@@ -21,6 +21,10 @@ export default function Attendance() {
   const [students, setStudents] = useState([])
   const [marks, setMarks] = useState({}) // { studentId: 'present' | 'absent' }
   const [saving, setSaving] = useState(false)
+  // True right after a successful save; hides the action buttons in favour
+  // of a confirmation note. Reset by any further change so re-saving is
+  // possible again — this isn't a permanent lock like a cancelled session.
+  const [saved, setSaved] = useState(false)
   const dateInputRef = useRef(null)
 
   const [teacherStatus, setTeacherStatus] = useState('present')
@@ -98,6 +102,7 @@ export default function Attendance() {
   }, [classId, date])
 
   async function loadSession() {
+    setSaved(false)
     // Roster = students enrolled in this class.
     const { data: enr } = await supabase
       .from('enrollments')
@@ -132,10 +137,12 @@ export default function Attendance() {
 
   function toggle(studentId) {
     setMarks((m) => ({ ...m, [studentId]: m[studentId] === 'present' ? 'absent' : 'present' }))
+    setSaved(false)
   }
 
   function toggleTeacher() {
     setTeacherStatus((s) => (s === 'present' ? 'absent' : 'present'))
+    setSaved(false)
   }
 
   function openCancelForm() {
@@ -166,6 +173,7 @@ export default function Attendance() {
   }
 
   async function save() {
+    if (!confirm('Sahkan simpan kehadiran untuk sesi ini?')) return
     setSaving(true)
     // Build one row per student and upsert. The unique(class_id, student_id,
     // session_date) constraint means re-saving updates the existing record.
@@ -192,7 +200,7 @@ export default function Attendance() {
 
     setSaving(false)
     if (error || teacherError) return alert((error || teacherError).message)
-    alert('Kehadiran disimpan.')
+    setSaved(true)
   }
 
   const presentCount = Object.values(marks).filter((v) => v === 'present').length
@@ -276,6 +284,8 @@ export default function Attendance() {
             </h3>
             {isCancelled ? (
               <button className="btn btn-sm" onClick={reopenSession}>Reopen session</button>
+            ) : saved ? (
+              <span className="pill pill-paid">Kehadiran disimpan</span>
             ) : (
               <div className="row-actions">
                 <button className="btn btn-sm btn-danger" onClick={openCancelForm}>Cancel session</button>
@@ -323,7 +333,7 @@ export default function Attendance() {
                 {teacherStatus === 'absent' && (
                   <div className="field" style={{ marginBottom: 0, flex: 1, minWidth: 200 }}>
                     <label>Guru ganti</label>
-                    <select value={replacementTeacherId} onChange={(e) => setReplacementTeacherId(e.target.value)}>
+                    <select value={replacementTeacherId} onChange={(e) => { setReplacementTeacherId(e.target.value); setSaved(false) }}>
                       <option value="">Pilih guru ganti…</option>
                       {teachers.filter((t) => t.id !== selectedClass?.teacher?.id).map((t) => (
                         <option key={t.id} value={t.id}>{t.name}</option>
@@ -337,7 +347,7 @@ export default function Attendance() {
                     <label>Nama (pilihan)</label>
                     <input
                       value={replacementNote}
-                      onChange={(e) => setReplacementNote(e.target.value)}
+                      onChange={(e) => { setReplacementNote(e.target.value); setSaved(false) }}
                       placeholder="cth. Ahmad (ibu bapa)"
                     />
                   </div>

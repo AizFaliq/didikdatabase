@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import StatCard from '../components/StatCard'
 import Modal from '../components/Modal'
+import { buildGroups } from '../lib/monthlyPay'
 // jsPDF + autoTable add ~400KB — loaded on demand (see buildSummaryPdf)
 // instead of on every visit to this page, most of which never touch it.
 
@@ -21,16 +22,6 @@ function monthRange(month) {
   const end = new Date(y, m, 0).toISOString().slice(0, 10) // last day of that month
   return { start, end }
 }
-
-function hoursBetween(start, end) {
-  if (!start || !end) return null
-  const [sh, sm] = start.split(':').map(Number)
-  const [eh, em] = end.split(':').map(Number)
-  return (eh * 60 + em - (sh * 60 + sm)) / 60
-}
-
-// Placeholder flat rate until real per-teacher/per-subject pay rates exist.
-const RATE_PER_HOUR = 30
 
 const fmtHours = (h) => (h == null ? '—' : (Math.round(h * 100) / 100).toString())
 const fmtTime = (t) => (t ? t.slice(0, 5) : '—')
@@ -63,6 +54,21 @@ async function loadLogoDataUrl() {
 }
 
 const BRAND_COLOR = [46, 74, 139] // matches --primary in index.css
+
+// window.open(blobUrl, '_blank') is unreliable for blob: URLs across Chrome
+// versions — it has been seen to double-fire the browser's download/"Save
+// As" prompt when other async work (e.g. the Storage upload right after)
+// runs in the same tick. A synthetic <a> click is the standard, well-tested
+// way browsers open/download a blob in a new tab and doesn't have that issue.
+function openBlobInNewTab(url) {
+  const a = document.createElement('a')
+  a.href = url
+  a.target = '_blank'
+  a.rel = 'noopener'
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+}
 
 // Builds a one-page claim-slip PDF for one teacher's month — meant to be
 // sent to admin as the formal request for that month's payment.
@@ -128,7 +134,7 @@ async function buildSummaryPdf(group, month) {
     s.classes.forEach((c) => {
       rows.push([
         c.name + (c.isCover ? ' (Gantian)' : ''),
-        s.subject,
+        s.subject + (s.rateMissing ? ' (kadar belum ditetapkan)' : ''),
         c.start_time && c.end_time ? `${fmtTime(c.start_time)}–${fmtTime(c.end_time)}` : '—',
         String(c.sessionCount),
         fmtHours(c.totalHours),
@@ -206,93 +212,6 @@ async function buildSummaryPdf(group, month) {
   return doc
 }
 
-// Turns classes + individual sessions (each possibly covered by a
-// replacement) + material-expenses into teacher -> subject -> classes.
-// A session's hours/pay follow whoever actually taught it: the class's
-// normal teacher, or the recorded replacement if that session was covered.
-function buildGroups(classes, sessions, expensesByClass) {
-  const classesById = new Map(classes.map((c) => [c.id, c]))
-  const byTeacher = new Map()
-
-  function classRow(teacherId, teacherName, c, isCover) {
-    if (!byTeacher.has(teacherId)) byTeacher.set(teacherId, { teacherId, teacherName, subjects: new Map() })
-    const entry = byTeacher.get(teacherId)
-    const subjectKey = c.subject || 'Tiada subjek'
-    if (!entry.subjects.has(subjectKey)) entry.subjects.set(subjectKey, new Map())
-    const classesMap = entry.subjects.get(subjectKey)
-    if (!classesMap.has(c.id)) {
-      // Materials stay attributed to the class's normal teacher only — a
-      // one-off substitute isn't who bought/logged the class's supplies.
-      const expenses = isCover ? [] : (expensesByClass[c.id] || [])
-      classesMap.set(c.id, {
-        id: c.id,
-        name: c.name,
-        start_time: c.start_time,
-        end_time: c.end_time,
-        isCover,
-        perSessionHours: hoursBetween(c.start_time, c.end_time),
-        sessionCount: 0,
-        expenses,
-        expenseTotal: expenses.reduce((sum, e) => sum + Number(e.amount), 0),
-      })
-    }
-    return classesMap.get(c.id)
-  }
-
-  // Seed every class under its normal teacher even with 0 sessions this
-  // month, so a quiet class is still visible and its materials still logged.
-  classes.forEach((c) => { if (c.teacher) classRow(c.teacher.id, c.teacher.name, c, false) })
-
-  // Each held session is credited to whoever actually taught it. A session
-  // covered by someone outside the system (replacement_note, no real teacher
-  // record — typically paid in cash on the spot) is intentionally left
-  // uncredited: it shouldn't inflate the absent teacher's pay just because
-  // nobody in the system covered it, and it has no teacher record to credit instead.
-  sessions.forEach((s) => {
-    const c = classesById.get(s.class_id)
-    if (!c) return
-    if (s.status === 'absent' && !s.replacement) return // uncovered or covered externally — nothing to attribute
-    const covering = s.status === 'absent' ? s.replacement : null
-    const teacherId = covering ? covering.id : c.teacher?.id
-    const teacherName = covering ? covering.name : c.teacher?.name
-    if (!teacherId) return // no assigned teacher — nothing to attribute
-    classRow(teacherId, teacherName, c, !!covering).sessionCount++
-  })
-
-  return [...byTeacher.values()]
-    .map((t) => {
-      const subjects = [...t.subjects.entries()]
-        .map(([subject, classesMap]) => {
-          const classesArr = [...classesMap.values()].map((c) => {
-            const totalHours = c.perSessionHours != null ? c.perSessionHours * c.sessionCount : null
-            const payment = totalHours != null ? totalHours * RATE_PER_HOUR : null
-            return { ...c, totalHours, payment, grandTotal: (payment || 0) + c.expenseTotal }
-          })
-          return {
-            subject,
-            classes: classesArr,
-            subjectHours: classesArr.reduce((sum, c) => sum + (c.totalHours || 0), 0),
-            subjectSessions: classesArr.reduce((sum, c) => sum + c.sessionCount, 0),
-            subjectPayment: classesArr.reduce((sum, c) => sum + (c.payment || 0), 0),
-            subjectExpenses: classesArr.reduce((sum, c) => sum + c.expenseTotal, 0),
-          }
-        })
-        .sort((a, b) => a.subject.localeCompare(b.subject))
-      const totalPayment = subjects.reduce((sum, s) => sum + s.subjectPayment, 0)
-      const totalExpenses = subjects.reduce((sum, s) => sum + s.subjectExpenses, 0)
-      return {
-        ...t,
-        subjects,
-        totalHours: subjects.reduce((sum, s) => sum + s.subjectHours, 0),
-        totalSessions: subjects.reduce((sum, s) => sum + s.subjectSessions, 0),
-        totalPayment,
-        totalExpenses,
-        grandTotal: totalPayment + totalExpenses,
-      }
-    })
-    .sort((a, b) => a.teacherName.localeCompare(b.teacherName))
-}
-
 export default function MonthlyClasses() {
   const { profile, user } = useAuth()
   const isAdmin = profile?.role === 'admin'
@@ -305,6 +224,10 @@ export default function MonthlyClasses() {
   const [savingExpense, setSavingExpense] = useState(false)
   const [slip, setSlip] = useState(null) // { url, blob, fileName } for the generated PDF, while the preview modal is open
   const [generatingSlip, setGeneratingSlip] = useState(false)
+  // True right after a successful generate, for the teacher currently shown;
+  // hides the Generate button in favour of a confirmation note. Reset
+  // whenever the displayed teacher/month/data changes so it isn't stale.
+  const [slipGenerated, setSlipGenerated] = useState(false)
 
   // Blob URLs aren't garbage-collected on their own — release the last one
   // if the page unmounts (e.g. nav away) while the preview is still open.
@@ -317,6 +240,7 @@ export default function MonthlyClasses() {
 
   async function load() {
     setLoading(true)
+    setSlipGenerated(false)
     const { start, end } = monthRange(month)
 
     // Every teacher can read every class now (a substitute needs to find and
@@ -328,7 +252,7 @@ export default function MonthlyClasses() {
       .order('name')
 
     const classIds = (classes || []).map((c) => c.id)
-    const [{ data: sessions }, { data: expenses }] = classIds.length
+    const [{ data: sessions }, { data: expenses }, { data: rates }] = classIds.length
       ? await Promise.all([
           supabase
             .from('teacher_attendance')
@@ -342,15 +266,24 @@ export default function MonthlyClasses() {
             .in('class_id', classIds)
             .eq('month', start)
             .order('created_at'),
+          // Admin sees every rate; a teacher's own login only ever gets their
+          // own rows back (RLS: teacher_subject_rates_self_read), so this one
+          // query is naturally scoped correctly for either role.
+          supabase.from('teacher_subject_rates').select('teacher_id, subject, rate_per_hour'),
         ])
-      : [{ data: [] }, { data: [] }]
+      : [{ data: [] }, { data: [] }, { data: [] }]
 
     const expensesByClass = {}
     ;(expenses || []).forEach((e) => {
       (expensesByClass[e.class_id] ||= []).push(e)
     })
 
-    setGroups(buildGroups(classes || [], sessions || [], expensesByClass))
+    const ratesByTeacher = {}
+    ;(rates || []).forEach((r) => {
+      (ratesByTeacher[r.teacher_id] ||= {})[r.subject] = Number(r.rate_per_hour)
+    })
+
+    setGroups(buildGroups(classes || [], sessions || [], expensesByClass, ratesByTeacher))
     setLoading(false)
   }
 
@@ -396,6 +329,7 @@ export default function MonthlyClasses() {
   }
 
   async function generateSlip(group) {
+    if (!confirm(`Jana slip tuntutan bayaran untuk ${group.teacherName}?`)) return
     setGeneratingSlip(true)
     try {
       const doc = await buildSummaryPdf(group, month)
@@ -411,25 +345,26 @@ export default function MonthlyClasses() {
       // renders blank. Opening a real tab is the part that actually works.
       // This still runs inside the click handler (via the chain of awaits
       // above), so it isn't blocked as an unsolicited popup.
-      window.open(url, '_blank')
+      openBlobInNewTab(url)
 
-      // Persist to Storage so admin/teacher can find this slip again later
-      // without regenerating it. Deterministic path (same teacher + same
+      // Persist to Storage, organized year/month so admin can browse a
+      // month's slips together. Deterministic path (same teacher + same
       // month = same file) means regenerating just overwrites the old copy.
-      const path = `${group.teacherId}/${fileName}`
+      // The stored filename is prefixed with the teacher's id (not just the
+      // human-readable slug) so the storage RLS policy can still scope each
+      // teacher to only their own slips even though the folder is no longer
+      // per-teacher — see "slips_all" in schema.sql.
+      const path = `${y}/${m}/${group.teacherId}-${fileName}`
       const { error: uploadError } = await supabase.storage
         .from('slips')
         .upload(path, blob, { contentType: 'application/pdf', upsert: true })
       if (uploadError) console.error('Gagal menyimpan slip ke storan:', uploadError.message)
+      setSlipGenerated(true)
     } catch (err) {
       alert('Gagal menjana PDF: ' + err.message)
     } finally {
       setGeneratingSlip(false)
     }
-  }
-
-  function previewSlip() {
-    window.open(slip.url, '_blank')
   }
 
   // Web Share API is the only way a browser can hand a generated file
@@ -452,15 +387,23 @@ export default function MonthlyClasses() {
     return (
       <>
         <div className="row-actions" style={{ justifyContent: 'flex-end', marginBottom: 14 }}>
-          <button className="btn btn-sm" onClick={() => generateSlip(group)} disabled={generatingSlip}>
-            {generatingSlip ? 'Menjana…' : 'Generate Slip (PDF)'}
-          </button>
+          {slipGenerated ? (
+            <span className="pill pill-paid">Slip telah dijana</span>
+          ) : (
+            <button className="btn btn-sm" onClick={() => generateSlip(group)} disabled={generatingSlip}>
+              {generatingSlip ? 'Menjana…' : 'Generate Slip (PDF)'}
+            </button>
+          )}
         </div>
 
         <div className="stat-grid" style={{ marginBottom: 18 }}>
           <StatCard label="Jumlah Sesi" value={group.totalSessions} sub="Sesi diajar bulan ini" />
           <StatCard label="Jumlah Jam" value={fmtHours(group.totalHours)} sub="Jam mengajar bulan ini" />
-          <StatCard label="Bayaran Mengajar" value={fmtRM(group.totalPayment)} sub={`RM ${RATE_PER_HOUR}/jam (sementara)`} />
+          <StatCard
+            label="Bayaran Mengajar"
+            value={fmtRM(group.totalPayment)}
+            sub={group.hasMissingRates ? 'Sebahagian kadar belum ditetapkan' : 'Ikut kadar dipersetujui setiap subjek'}
+          />
           <StatCard label="Perbelanjaan Bahan" value={fmtRM(group.totalExpenses)} sub="Kertas, marker, dll." />
           <StatCard label="Jumlah Keseluruhan" value={fmtRM(group.grandTotal)} sub="Bayaran + perbelanjaan" accent="paid" />
         </div>
@@ -469,15 +412,27 @@ export default function MonthlyClasses() {
           <div className="card" key={s.subject} style={{ marginBottom: 18 }}>
             <div className="card-head">
               <h3>{s.subject}</h3>
+              {s.rateMissing ? (
+                <span className="pill pill-unpaid">Kadar belum ditetapkan</span>
+              ) : (
+                <span className="detail-value">RM {s.ratePerHour}/jam</span>
+              )}
             </div>
-            <table>
+            <table className="table-fixed">
+              <colgroup>
+                <col style={{ width: '26%' }} /><col style={{ width: '13%' }} /><col style={{ width: '8%' }} />
+                <col style={{ width: '10%' }} /><col style={{ width: '11%' }} /><col style={{ width: '11%' }} />
+                <col style={{ width: '10%' }} /><col style={{ width: '11%' }} />
+              </colgroup>
               <thead>
                 <tr><th>Kelas</th><th>Masa</th><th>Sesi</th><th>Jam/sesi</th><th>Jumlah jam</th><th>Bayaran</th><th>Bahan</th><th style={{ textAlign: 'right' }}>Jumlah</th></tr>
               </thead>
               <tbody>
                 {s.classes.map((c) => (
                   <tr key={c.id}>
-                    <td>{c.name}{c.isCover && <span className="cancel-tag" style={{ marginLeft: 6 }}>Gantian</span>}</td>
+                    <td title={c.name}>
+                      <span className="cell-ellipsis">{c.name}{c.isCover && <span className="cancel-tag" style={{ marginLeft: 6 }}>Gantian</span>}</span>
+                    </td>
                     <td>{fmtTime(c.start_time)}{c.end_time ? `–${fmtTime(c.end_time)}` : ''}</td>
                     <td>{c.sessionCount}</td>
                     <td>{fmtHours(c.perSessionHours)}</td>
@@ -537,7 +492,7 @@ export default function MonthlyClasses() {
       ) : isAdmin ? (
         selectedGroup ? (
           <>
-            <button className="btn btn-sm" style={{ marginBottom: 18 }} onClick={() => setSelectedTeacherId('')}>← Semua guru</button>
+            <button className="btn btn-sm" style={{ marginBottom: 18 }} onClick={() => { setSelectedTeacherId(''); setSlipGenerated(false) }}>← Semua guru</button>
             <h2 style={{ marginBottom: 14 }}>{selectedGroup.teacherName}</h2>
             {renderDetail(selectedGroup)}
           </>
@@ -545,22 +500,29 @@ export default function MonthlyClasses() {
           <div className="empty"><strong>Tiada kelas ditugaskan</strong>Tiada guru dengan kelas bulan ini.</div>
         ) : (
           <div className="card">
-            <table>
+            <table className="table-fixed">
+              <colgroup>
+                <col style={{ width: '18%' }} /><col style={{ width: '22%' }} /><col style={{ width: '8%' }} />
+                <col style={{ width: '8%' }} /><col style={{ width: '12%' }} /><col style={{ width: '12%' }} />
+                <col style={{ width: '12%' }} /><col style={{ width: '8%' }} />
+              </colgroup>
               <thead>
                 <tr><th>Guru</th><th>Subjek</th><th>Sesi</th><th>Jam</th><th>Bayaran</th><th>Bahan</th><th>Jumlah</th><th style={{ textAlign: 'right' }}>Tindakan</th></tr>
               </thead>
               <tbody>
                 {groups.map((g) => (
                   <tr key={g.teacherId}>
-                    <td>{g.teacherName}</td>
-                    <td>{g.subjects.map((s) => s.subject).join(', ')}</td>
+                    <td title={g.teacherName}><span className="cell-ellipsis">{g.teacherName}</span></td>
+                    <td title={g.subjects.map((s) => s.subject).join(', ')}>
+                      <span className="cell-ellipsis">{g.subjects.map((s) => s.subject).join(', ')}</span>
+                    </td>
                     <td>{g.totalSessions}</td>
                     <td>{fmtHours(g.totalHours)}</td>
                     <td>{fmtRM(g.totalPayment)}</td>
                     <td>{fmtRM(g.totalExpenses)}</td>
                     <td>{fmtRM(g.grandTotal)}</td>
                     <td style={{ textAlign: 'right' }}>
-                      <button className="btn btn-ghost btn-sm" onClick={() => setSelectedTeacherId(g.teacherId)}>View details</button>
+                      <button className="btn btn-ghost btn-sm" onClick={() => { setSelectedTeacherId(g.teacherId); setSlipGenerated(false) }}>View details</button>
                     </td>
                   </tr>
                 ))}
@@ -624,11 +586,9 @@ export default function MonthlyClasses() {
       {slip && (
         <Modal title={slip.fileName} onClose={() => setSlip(null)}>
           <p style={{ margin: '0 0 4px', color: 'var(--ink-soft)' }}>
-            Slip telah dijana dan disimpan. Ia sepatutnya terbuka dalam tab baharu — jika tidak, klik
-            "Preview" di bawah (pelayar mungkin menyekat tab yang terbuka secara automatik).
+            Slip telah dijana dan disimpan. Ia sepatutnya terbuka dalam tab baharu secara automatik.
           </p>
           <div className="row-actions" style={{ justifyContent: 'flex-end', marginTop: 14 }}>
-            <button className="btn btn-sm" onClick={previewSlip}>Preview</button>
             <a className="btn btn-sm" href={slip.url} download={slip.fileName}>Download</a>
             <button className="btn btn-primary btn-sm" onClick={shareSlip}>Share to WhatsApp</button>
           </div>
