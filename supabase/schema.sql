@@ -175,6 +175,18 @@ as $$
   );
 $$;
 
+-- The staff record (teachers.id) linked to the current login, if any. No
+-- longer used to scope table RLS (any teacher can touch any class — see
+-- above), but still used to scope the "slips" Storage bucket below, so a
+-- teacher can only read/write their own generated PDF slips.
+create or replace function public.my_teacher_id()
+returns uuid
+language sql
+stable
+as $$
+  select teacher_id from public.profiles where id = auth.uid();
+$$;
+
 -- profiles: a user can read all profiles but only update their own;
 -- admins can additionally update any profile (needed to link a login to a
 -- teacher record from the Teachers page).
@@ -232,6 +244,21 @@ begin
     execute format('create policy "%1$s_admin_all" on public.%1$s for all to authenticated using (public.is_admin()) with check (public.is_admin());', t);
   end loop;
 end $$;
+
+-- ---------- storage: generated payment-claim slips (Kelas Bulanan) ----------
+-- Private bucket, one folder per teacher (path: <teacher_id>/<file>.pdf).
+-- A teacher can only reach their own folder; admins can reach every slip.
+insert into storage.buckets (id, name, public)
+values ('slips', 'slips', false)
+on conflict (id) do nothing;
+
+create policy "slips_all" on storage.objects for all to authenticated
+  using (bucket_id = 'slips' and (
+    public.is_admin() or (storage.foldername(name))[1] = public.my_teacher_id()::text
+  ))
+  with check (bucket_id = 'slips' and (
+    public.is_admin() or (storage.foldername(name))[1] = public.my_teacher_id()::text
+  ));
 
 -- ---------- optional seed data ----------
 insert into public.teachers (name, email, subjects) values
