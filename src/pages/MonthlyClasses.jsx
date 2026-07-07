@@ -3,6 +3,8 @@ import { supabase } from '../lib/supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import StatCard from '../components/StatCard'
 import Modal from '../components/Modal'
+// jsPDF + autoTable add ~400KB — loaded on demand (see buildSummaryPdf)
+// instead of on every visit to this page, most of which never touch it.
 
 const thisMonth = () => new Date().toISOString().slice(0, 7) // 'YYYY-MM'
 
@@ -34,29 +36,133 @@ const fmtHours = (h) => (h == null ? '—' : (Math.round(h * 100) / 100).toStrin
 const fmtTime = (t) => (t ? t.slice(0, 5) : '—')
 const fmtRM = (n) => 'RM ' + Number(n || 0).toLocaleString('en-MY', { minimumFractionDigits: 2 })
 
-// Plain-text recap of one teacher's month, meant to be pasted into WhatsApp/email for the boss.
-function buildSummaryText(group, month) {
-  const [y, m] = month.split('-').map(Number)
-  const lines = ['RINGKASAN KELAS BULANAN', '', `Nama Guru: ${group.teacherName}`, `Bulan: ${MONTH_NAMES[m - 1]} ${y}`, '']
-
-  group.subjects.forEach((s, i) => {
-    lines.push(`${i + 1}. ${s.subject}`)
-    s.classes.forEach((c) => {
-      const time = c.start_time && c.end_time ? ` (${fmtTime(c.start_time)}–${fmtTime(c.end_time)})` : ''
-      const cover = c.isCover ? ' [Gantian]' : ''
-      lines.push(`   - ${c.name}${time}${cover}: ${c.sessionCount} sesi, ${fmtHours(c.totalHours)} jam, ${fmtRM(c.payment)}${c.expenseTotal > 0 ? ` + ${fmtRM(c.expenseTotal)} bahan` : ''}`)
+// Fetches the sidebar logo and returns it as a data URL jsPDF can embed.
+// The slip still renders fine without it if this fails (offline, 404, etc).
+async function loadLogoDataUrl() {
+  try {
+    const res = await fetch('/logo.png')
+    if (!res.ok) return null
+    const blob = await res.blob()
+    return await new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(reader.result)
+      reader.onerror = reject
+      reader.readAsDataURL(blob)
     })
-    lines.push(`   Subjumlah: ${s.subjectSessions} sesi, ${fmtHours(s.subjectHours)} jam, ${fmtRM(s.subjectPayment)}${s.subjectExpenses > 0 ? ` + ${fmtRM(s.subjectExpenses)} bahan` : ''}`)
-    lines.push('')
+  } catch {
+    return null
+  }
+}
+
+const BRAND_COLOR = [46, 74, 139] // matches --primary in index.css
+
+// Builds a one-page claim-slip PDF for one teacher's month — meant to be
+// sent to admin as the formal request for that month's payment.
+async function buildSummaryPdf(group, month) {
+  const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ])
+
+  const [y, m] = month.split('-').map(Number)
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' })
+  const pageWidth = doc.internal.pageSize.getWidth()
+  const marginX = 14
+  let cursorY = 20
+
+  const logo = await loadLogoDataUrl()
+  if (logo) doc.addImage(logo, 'PNG', marginX, cursorY - 7, 14, 14)
+
+  const textX = logo ? marginX + 18 : marginX
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(16)
+  doc.setTextColor(...BRAND_COLOR)
+  doc.text('Centre', textX, cursorY)
+  doc.setFontSize(10.5)
+  doc.setFont('helvetica', 'normal')
+  doc.setTextColor(90)
+  doc.text('Slip Tuntutan Bayaran Guru', textX, cursorY + 6)
+  doc.setTextColor(0)
+
+  cursorY += 14
+  doc.setDrawColor(...BRAND_COLOR)
+  doc.setLineWidth(0.6)
+  doc.line(marginX, cursorY, pageWidth - marginX, cursorY)
+  cursorY += 9
+
+  doc.setFontSize(11)
+  doc.text(`Nama Guru: ${group.teacherName}`, marginX, cursorY)
+  doc.text(`Bulan: ${MONTH_NAMES[m - 1]} ${y}`, pageWidth - marginX, cursorY, { align: 'right' })
+  cursorY += 6
+  doc.setFontSize(8.5)
+  doc.setTextColor(130)
+  const generatedOn = new Date().toLocaleDateString('ms', { day: 'numeric', month: 'long', year: 'numeric' })
+  doc.text(`Dijana pada: ${generatedOn}`, marginX, cursorY)
+  doc.setTextColor(0)
+  cursorY += 6
+
+  const rows = []
+  group.subjects.forEach((s) => {
+    s.classes.forEach((c) => {
+      rows.push([
+        c.name + (c.isCover ? ' (Gantian)' : ''),
+        s.subject,
+        c.start_time && c.end_time ? `${fmtTime(c.start_time)}–${fmtTime(c.end_time)}` : '—',
+        String(c.sessionCount),
+        fmtHours(c.totalHours),
+        fmtRM(c.payment),
+        c.expenseTotal > 0 ? fmtRM(c.expenseTotal) : '—',
+        fmtRM(c.grandTotal),
+      ])
+    })
   })
 
-  lines.push(`Jumlah Sesi: ${group.totalSessions}`)
-  lines.push(`Jumlah Jam: ${fmtHours(group.totalHours)}`)
-  lines.push(`Bayaran Mengajar: ${fmtRM(group.totalPayment)}`)
-  lines.push(`Perbelanjaan Bahan: ${fmtRM(group.totalExpenses)}`)
-  lines.push(`Jumlah Keseluruhan: ${fmtRM(group.grandTotal)}`)
+  autoTable(doc, {
+    startY: cursorY,
+    head: [['Kelas', 'Subjek', 'Masa', 'Sesi', 'Jam', 'Bayaran', 'Bahan', 'Jumlah']],
+    body: rows,
+    theme: 'grid',
+    headStyles: { fillColor: BRAND_COLOR, fontSize: 9 },
+    styles: { fontSize: 8.5, cellPadding: 2.5 },
+    margin: { left: marginX, right: marginX },
+  })
 
-  return lines.join('\n').trim()
+  let finalY = doc.lastAutoTable.finalY + 10
+  const labelX = pageWidth - marginX - 65
+
+  doc.setFontSize(10)
+  ;[
+    ['Jumlah Sesi', String(group.totalSessions)],
+    ['Jumlah Jam', fmtHours(group.totalHours)],
+    ['Bayaran Mengajar', fmtRM(group.totalPayment)],
+    ['Perbelanjaan Bahan', fmtRM(group.totalExpenses)],
+  ].forEach(([label, value]) => {
+    doc.text(label, labelX, finalY)
+    doc.text(value, pageWidth - marginX, finalY, { align: 'right' })
+    finalY += 6
+  })
+
+  doc.setDrawColor(...BRAND_COLOR)
+  doc.line(labelX, finalY, pageWidth - marginX, finalY)
+  finalY += 7
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(12)
+  doc.setTextColor(...BRAND_COLOR)
+  doc.text('JUMLAH KESELURUHAN', labelX, finalY)
+  doc.text(fmtRM(group.grandTotal), pageWidth - marginX, finalY, { align: 'right' })
+  doc.setTextColor(0)
+  doc.setFont('helvetica', 'normal')
+
+  finalY += 26
+  doc.setFontSize(9)
+  doc.setDrawColor(150)
+  doc.line(marginX, finalY, marginX + 60, finalY)
+  doc.line(pageWidth - marginX - 60, finalY, pageWidth - marginX, finalY)
+  finalY += 5
+  doc.text('Tandatangan Guru', marginX, finalY)
+  doc.text('Diluluskan oleh (Admin)', pageWidth - marginX - 60, finalY)
+
+  return doc
 }
 
 // Turns classes + individual sessions (each possibly covered by a
@@ -151,7 +257,12 @@ export default function MonthlyClasses() {
   const [expenseClassId, setExpenseClassId] = useState(null) // set while the materials modal is open
   const [expenseForm, setExpenseForm] = useState({ amount: '', description: '' })
   const [savingExpense, setSavingExpense] = useState(false)
-  const [copied, setCopied] = useState(false)
+  const [slip, setSlip] = useState(null) // { url, blob, fileName } for the generated PDF, while the preview modal is open
+  const [generatingSlip, setGeneratingSlip] = useState(false)
+
+  // Blob URLs aren't garbage-collected on their own — release the last one
+  // if the page unmounts (e.g. nav away) while the preview is still open.
+  useEffect(() => () => { if (slip?.url) URL.revokeObjectURL(slip.url) }, [slip])
 
   // Changing the month invalidates an admin's drill-down (that teacher may
   // have nothing this month); adding/deleting an expense reloads without
@@ -238,18 +349,47 @@ export default function MonthlyClasses() {
     await load()
   }
 
-  async function copySummary(group) {
-    await navigator.clipboard.writeText(buildSummaryText(group, month))
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
+  async function generateSlip(group) {
+    setGeneratingSlip(true)
+    try {
+      const doc = await buildSummaryPdf(group, month)
+      const blob = doc.output('blob')
+      // The cleanup effect above revokes whichever URL was previously in
+      // `slip` (if any) the moment this replaces it — no need to do it here too.
+      setSlip({
+        url: URL.createObjectURL(blob),
+        blob,
+        fileName: `Slip-${group.teacherName.replace(/\s+/g, '-')}-${month}.pdf`,
+      })
+    } catch (err) {
+      alert('Gagal menjana PDF: ' + err.message)
+    } finally {
+      setGeneratingSlip(false)
+    }
+  }
+
+  // Web Share API is the only way a browser can hand a generated file
+  // straight to WhatsApp's own share sheet; where it's unsupported (mostly
+  // desktop), fall back to asking the user to download and attach manually.
+  async function shareSlip() {
+    const file = new File([slip.blob], slip.fileName, { type: 'application/pdf' })
+    if (navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: slip.fileName, text: 'Slip tuntutan bayaran' })
+      } catch (err) {
+        if (err.name !== 'AbortError') alert('Gagal berkongsi: ' + err.message)
+      }
+    } else {
+      alert('Peranti/pelayar ini tidak menyokong perkongsian fail terus. Sila muat turun PDF dan lampirkan secara manual di WhatsApp.')
+    }
   }
 
   function renderDetail(group) {
     return (
       <>
         <div className="row-actions" style={{ justifyContent: 'flex-end', marginBottom: 14 }}>
-          <button className="btn btn-sm" onClick={() => copySummary(group)}>
-            {copied ? 'Copied' : 'Summarize & Copy'}
+          <button className="btn btn-sm" onClick={() => generateSlip(group)} disabled={generatingSlip}>
+            {generatingSlip ? 'Menjana…' : 'Generate Slip (PDF)'}
           </button>
         </div>
 
@@ -265,7 +405,6 @@ export default function MonthlyClasses() {
           <div className="card" key={s.subject} style={{ marginBottom: 18 }}>
             <div className="card-head">
               <h3>{s.subject}</h3>
-              <span className="detail-value">{s.subjectSessions} sesi · {fmtHours(s.subjectHours)} jam · {fmtRM(s.subjectPayment)} + {fmtRM(s.subjectExpenses)} bahan</span>
             </div>
             <table>
               <thead>
@@ -417,6 +556,16 @@ export default function MonthlyClasses() {
           </Modal>
         )
       })()}
+
+      {slip && (
+        <Modal title={slip.fileName} onClose={() => setSlip(null)} wide>
+          <iframe src={slip.url} title="Slip PDF" style={{ width: '100%', height: '60vh', border: '1px solid var(--line)', borderRadius: 8 }} />
+          <div className="row-actions" style={{ justifyContent: 'flex-end', marginTop: 14 }}>
+            <a className="btn btn-sm" href={slip.url} download={slip.fileName}>Download</a>
+            <button className="btn btn-primary btn-sm" onClick={shareSlip}>Share to WhatsApp</button>
+          </div>
+        </Modal>
+      )}
     </>
   )
 }
