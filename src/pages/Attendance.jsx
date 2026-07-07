@@ -2,6 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import StatusPill from '../components/StatusPill'
 
+// Sentinel for "covered by someone outside the system" (paid in cash, not a
+// teacher record) — kept distinct from '' (nothing picked yet) and from a
+// real teacher id.
+const EXTERNAL_REPLACEMENT = '__external__'
+
 const today = () => new Date().toISOString().slice(0, 10)
 const dayName = (isoDate) => new Date(`${isoDate}T00:00:00`).toLocaleDateString('en-US', { weekday: 'long' })
 const prettyDate = (isoDate) => new Date(`${isoDate}T00:00:00`).toLocaleDateString('en-GB', {
@@ -20,6 +25,7 @@ export default function Attendance() {
 
   const [teacherStatus, setTeacherStatus] = useState('present')
   const [replacementTeacherId, setReplacementTeacherId] = useState('')
+  const [replacementNote, setReplacementNote] = useState('')
 
   const [cancelledMap, setCancelledMap] = useState({}) // { [classId]: reason } for the current date
   const [showCancelForm, setShowCancelForm] = useState(false)
@@ -115,12 +121,13 @@ export default function Attendance() {
     // Pre-fill the teacher's status for this class + date, defaulting to present.
     const { data: ta } = await supabase
       .from('teacher_attendance')
-      .select('status, replacement_teacher_id')
+      .select('status, replacement_teacher_id, replacement_note')
       .eq('class_id', classId)
       .eq('session_date', date)
       .maybeSingle()
     setTeacherStatus(ta?.status || 'present')
-    setReplacementTeacherId(ta?.replacement_teacher_id || '')
+    setReplacementTeacherId(ta?.replacement_teacher_id || (ta?.replacement_note ? EXTERNAL_REPLACEMENT : ''))
+    setReplacementNote(ta?.replacement_note || '')
   }
 
   function toggle(studentId) {
@@ -172,13 +179,15 @@ export default function Attendance() {
       .from('attendance')
       .upsert(rows, { onConflict: 'class_id,student_id,session_date' })
 
+    const isExternal = replacementTeacherId === EXTERNAL_REPLACEMENT
     const { error: teacherError } = await supabase
       .from('teacher_attendance')
       .upsert([{
         class_id: classId,
         session_date: date,
         status: teacherStatus,
-        replacement_teacher_id: teacherStatus === 'absent' ? (replacementTeacherId || null) : null,
+        replacement_teacher_id: teacherStatus === 'absent' && !isExternal ? (replacementTeacherId || null) : null,
+        replacement_note: teacherStatus === 'absent' && isExternal ? (replacementNote.trim() || null) : null,
       }], { onConflict: 'class_id,session_date' })
 
     setSaving(false)
@@ -319,7 +328,18 @@ export default function Attendance() {
                       {teachers.filter((t) => t.id !== selectedClass?.teacher?.id).map((t) => (
                         <option key={t.id} value={t.id}>{t.name}</option>
                       ))}
+                      <option value={EXTERNAL_REPLACEMENT}>Lain (bukan guru pusat / dibayar tunai)</option>
                     </select>
+                  </div>
+                )}
+                {teacherStatus === 'absent' && replacementTeacherId === EXTERNAL_REPLACEMENT && (
+                  <div className="field" style={{ marginBottom: 0, flex: 1, minWidth: 200 }}>
+                    <label>Nama (pilihan)</label>
+                    <input
+                      value={replacementNote}
+                      onChange={(e) => setReplacementNote(e.target.value)}
+                      placeholder="cth. Ahmad (ibu bapa)"
+                    />
                   </div>
                 )}
               </div>

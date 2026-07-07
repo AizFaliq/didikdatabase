@@ -88,13 +88,18 @@ create table if not exists public.attendance (
 -- teacher_attendance: one row per class session tracking whether the
 -- assigned teacher showed up, and who covered if not. replacement_teacher_id
 -- is a real link (not free text) so Kelas Bulanan can attribute that
--- session's pay to whoever actually covered it.
+-- session's pay to whoever actually covered it. replacement_note is for the
+-- opposite case: an ad-hoc cover who isn't a teacher record at all (a
+-- stranger, or paid in cash on the spot) — recorded as plain text so
+-- attendance history stays accurate without that person's hours/pay ever
+-- being attributed to any real teacher in Kelas Bulanan.
 create table if not exists public.teacher_attendance (
   id                     uuid primary key default gen_random_uuid(),
   class_id               uuid not null references public.classes (id) on delete cascade,
   session_date           date not null default current_date,
   status                 text not null default 'present' check (status in ('present', 'absent')),
   replacement_teacher_id uuid references public.teachers (id) on delete set null,
+  replacement_note       text,
   created_at             timestamptz not null default now(),
   unique (class_id, session_date)
 );

@@ -243,14 +243,19 @@ function buildGroups(classes, sessions, expensesByClass) {
   // month, so a quiet class is still visible and its materials still logged.
   classes.forEach((c) => { if (c.teacher) classRow(c.teacher.id, c.teacher.name, c, false) })
 
-  // Each held session is credited to whoever actually taught it.
+  // Each held session is credited to whoever actually taught it. A session
+  // covered by someone outside the system (replacement_note, no real teacher
+  // record — typically paid in cash on the spot) is intentionally left
+  // uncredited: it shouldn't inflate the absent teacher's pay just because
+  // nobody in the system covered it, and it has no teacher record to credit instead.
   sessions.forEach((s) => {
     const c = classesById.get(s.class_id)
     if (!c) return
-    const covering = s.status === 'absent' && s.replacement ? s.replacement : null
+    if (s.status === 'absent' && !s.replacement) return // uncovered or covered externally — nothing to attribute
+    const covering = s.status === 'absent' ? s.replacement : null
     const teacherId = covering ? covering.id : c.teacher?.id
     const teacherName = covering ? covering.name : c.teacher?.name
-    if (!teacherId) return // no assigned teacher and nobody covered — nothing to attribute
+    if (!teacherId) return // no assigned teacher — nothing to attribute
     classRow(teacherId, teacherName, c, !!covering).sessionCount++
   })
 
@@ -327,7 +332,7 @@ export default function MonthlyClasses() {
       ? await Promise.all([
           supabase
             .from('teacher_attendance')
-            .select('class_id, session_date, status, replacement:teachers!replacement_teacher_id ( id, name )')
+            .select('class_id, session_date, status, replacement_note, replacement:teachers!replacement_teacher_id ( id, name )')
             .in('class_id', classIds)
             .gte('session_date', start)
             .lte('session_date', end),
