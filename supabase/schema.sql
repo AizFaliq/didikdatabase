@@ -86,14 +86,16 @@ create table if not exists public.attendance (
 );
 
 -- teacher_attendance: one row per class session tracking whether the
--- assigned teacher showed up, and who covered if not.
+-- assigned teacher showed up, and who covered if not. replacement_teacher_id
+-- is a real link (not free text) so Kelas Bulanan can attribute that
+-- session's pay to whoever actually covered it.
 create table if not exists public.teacher_attendance (
-  id                  uuid primary key default gen_random_uuid(),
-  class_id            uuid not null references public.classes (id) on delete cascade,
-  session_date        date not null default current_date,
-  status              text not null default 'present' check (status in ('present', 'absent')),
-  replacement_teacher text,
-  created_at          timestamptz not null default now(),
+  id                     uuid primary key default gen_random_uuid(),
+  class_id               uuid not null references public.classes (id) on delete cascade,
+  session_date           date not null default current_date,
+  status                 text not null default 'present' check (status in ('present', 'absent')),
+  replacement_teacher_id uuid references public.teachers (id) on delete set null,
+  created_at             timestamptz not null default now(),
   unique (class_id, session_date)
 );
 
@@ -141,9 +143,12 @@ create table if not exists public.payments (
 
 -- ---------- Row Level Security ----------
 -- Admins (profiles.role = 'admin') can read/write everything below.
--- Teacher logins are scoped to the one staff record they're linked to via
--- profiles.teacher_id: full access to their own class(es)' attendance/
--- expenses, read-only elsewhere, no access to billing at all.
+-- Teacher logins can read every class/roster and mark attendance for ANY
+-- class (not just their own) — needed so a substitute teacher can cover an
+-- absent colleague's session. profiles.teacher_id still exists to identify
+-- which staff record a login is, e.g. for Kelas Bulanan's "my own summary"
+-- view, but it's no longer used to restrict what a teacher can see/write.
+-- Billing stays admin-only throughout.
 alter table public.profiles    enable row level security;
 alter table public.students    enable row level security;
 alter table public.teachers    enable row level security;
@@ -177,30 +182,14 @@ create policy "profiles_read"         on public.profiles for select to authentic
 create policy "profiles_update"       on public.profiles for update to authenticated using (auth.uid() = id);
 create policy "profiles_admin_update" on public.profiles for update to authenticated using (public.is_admin());
 
--- The staff record (teachers.id) linked to the current login, if any.
-create or replace function public.my_teacher_id()
-returns uuid
-language sql
-stable
-as $$
-  select teacher_id from public.profiles where id = auth.uid();
-$$;
-
--- Attendance-section tables: admins see/edit everything; teacher accounts
--- are scoped to sessions of the one class they're linked to via profiles.teacher_id.
--- class_expenses rides along on the same rule since it's also keyed by class_id.
+-- Attendance-section tables: any authenticated user (admin or teacher) has
+-- full access to any class's attendance/cancellations/expenses — a teacher
+-- covering someone else's session needs to reach it the same as their own.
 do $$
 declare t text;
 begin
   foreach t in array array['attendance', 'teacher_attendance', 'class_cancellations', 'class_expenses'] loop
-    execute format(
-      'create policy "%1$s_all" on public.%1$s for all to authenticated
-         using (public.is_admin() or exists (
-           select 1 from public.classes c where c.id = %1$s.class_id and c.teacher_id = public.my_teacher_id()
-         ))
-         with check (public.is_admin() or exists (
-           select 1 from public.classes c where c.id = %1$s.class_id and c.teacher_id = public.my_teacher_id()
-         ));', t);
+    execute format('create policy "%1$s_all" on public.%1$s for all to authenticated using (true) with check (true);', t);
   end loop;
 end $$;
 
@@ -220,21 +209,16 @@ create policy "teachers_admin_insert" on public.teachers for insert to authentic
 create policy "teachers_admin_update" on public.teachers for update to authenticated using (public.is_admin());
 create policy "teachers_admin_delete" on public.teachers for delete to authenticated using (public.is_admin());
 
--- classes: admins see/edit all; teacher accounts only see the class(es)
--- linked to their own staff record — this is what scopes the Attendance
--- page's class picker down to "just my classes".
-create policy "classes_read" on public.classes for select to authenticated
-  using (public.is_admin() or teacher_id = public.my_teacher_id());
+-- classes: any authenticated user can read every class (a substitute needs
+-- to find and cover a class that isn't their own), only admins can write.
+create policy "classes_read" on public.classes for select to authenticated using (true);
 create policy "classes_admin_insert" on public.classes for insert to authenticated with check (public.is_admin());
 create policy "classes_admin_update" on public.classes for update to authenticated using (public.is_admin());
 create policy "classes_admin_delete" on public.classes for delete to authenticated using (public.is_admin());
 
--- enrollments: admins see/edit all; teacher accounts only see rosters for
--- their own class(es), matching the classes_read scoping above.
-create policy "enrollments_read" on public.enrollments for select to authenticated
-  using (public.is_admin() or exists (
-    select 1 from public.classes c where c.id = enrollments.class_id and c.teacher_id = public.my_teacher_id()
-  ));
+-- enrollments: any authenticated user can read every roster (needed to mark
+-- attendance for a class being covered), only admins can write.
+create policy "enrollments_read" on public.enrollments for select to authenticated using (true);
 create policy "enrollments_admin_insert" on public.enrollments for insert to authenticated with check (public.is_admin());
 create policy "enrollments_admin_update" on public.enrollments for update to authenticated using (public.is_admin());
 create policy "enrollments_admin_delete" on public.enrollments for delete to authenticated using (public.is_admin());

@@ -10,6 +10,7 @@ const prettyDate = (isoDate) => new Date(`${isoDate}T00:00:00`).toLocaleDateStri
 
 export default function Attendance() {
   const [classes, setClasses] = useState([])
+  const [teachers, setTeachers] = useState([]) // every teacher, for the replacement picker
   const [classId, setClassId] = useState('')
   const [date, setDate] = useState(today())
   const [students, setStudents] = useState([])
@@ -18,7 +19,7 @@ export default function Attendance() {
   const dateInputRef = useRef(null)
 
   const [teacherStatus, setTeacherStatus] = useState('present')
-  const [replacementTeacher, setReplacementTeacher] = useState('')
+  const [replacementTeacherId, setReplacementTeacherId] = useState('')
 
   const [cancelledMap, setCancelledMap] = useState({}) // { [classId]: reason } for the current date
   const [showCancelForm, setShowCancelForm] = useState(false)
@@ -31,6 +32,8 @@ export default function Attendance() {
       .select('id, name, subject, day_of_week, start_time, end_time, teacher:teachers ( id, name )')
       .order('start_time')
       .then(({ data }) => setClasses(data || []))
+    supabase.from('teachers').select('id, name').order('name')
+      .then(({ data }) => setTeachers(data || []))
   }, [])
 
   // Only the classes actually scheduled on the picked date's weekday.
@@ -112,12 +115,12 @@ export default function Attendance() {
     // Pre-fill the teacher's status for this class + date, defaulting to present.
     const { data: ta } = await supabase
       .from('teacher_attendance')
-      .select('status, replacement_teacher')
+      .select('status, replacement_teacher_id')
       .eq('class_id', classId)
       .eq('session_date', date)
       .maybeSingle()
     setTeacherStatus(ta?.status || 'present')
-    setReplacementTeacher(ta?.replacement_teacher || '')
+    setReplacementTeacherId(ta?.replacement_teacher_id || '')
   }
 
   function toggle(studentId) {
@@ -175,7 +178,7 @@ export default function Attendance() {
         class_id: classId,
         session_date: date,
         status: teacherStatus,
-        replacement_teacher: teacherStatus === 'absent' ? (replacementTeacher.trim() || null) : null,
+        replacement_teacher_id: teacherStatus === 'absent' ? (replacementTeacherId || null) : null,
       }], { onConflict: 'class_id,session_date' })
 
     setSaving(false)
@@ -246,7 +249,7 @@ export default function Attendance() {
                     {c.id in cancelledMap && <span className="cancel-tag">Dibatalkan</span>}
                   </span>
                   <span className="meta">
-                    {c.subject || '—'} · {c.start_time?.slice(0, 5) || ''}{c.end_time ? `–${c.end_time.slice(0, 5)}` : ''}
+                    {c.subject || '—'} · {c.start_time?.slice(0, 5) || ''}{c.end_time ? `–${c.end_time.slice(0, 5)}` : ''} · {c.teacher?.name || 'Tiada guru'}
                   </span>
                 </button>
               ))
@@ -311,11 +314,12 @@ export default function Attendance() {
                 {teacherStatus === 'absent' && (
                   <div className="field" style={{ marginBottom: 0, flex: 1, minWidth: 200 }}>
                     <label>Guru ganti</label>
-                    <input
-                      value={replacementTeacher}
-                      onChange={(e) => setReplacementTeacher(e.target.value)}
-                      placeholder="Nama guru ganti"
-                    />
+                    <select value={replacementTeacherId} onChange={(e) => setReplacementTeacherId(e.target.value)}>
+                      <option value="">Pilih guru ganti…</option>
+                      {teachers.filter((t) => t.id !== selectedClass?.teacher?.id).map((t) => (
+                        <option key={t.id} value={t.id}>{t.name}</option>
+                      ))}
+                    </select>
                   </div>
                 )}
               </div>

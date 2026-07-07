@@ -5,15 +5,15 @@ const AuthContext = createContext(null)
 
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(null)
-  const [profile, setProfile] = useState(null) // { full_name, role }
+  const [profile, setProfile] = useState(null) // { full_name, role, teacher_id }
   const [loading, setLoading] = useState(true)
 
-  // Load the profile row (role + name) for the logged-in user.
+  // Load the profile row (role + name + linked staff record) for the logged-in user.
   async function loadProfile(userId) {
     if (!userId) return setProfile(null)
     const { data } = await supabase
       .from('profiles')
-      .select('full_name, role')
+      .select('full_name, role, teacher_id')
       .eq('id', userId)
       .single()
     setProfile(data ?? null)

@@ -43,7 +43,8 @@ function buildSummaryText(group, month) {
     lines.push(`${i + 1}. ${s.subject}`)
     s.classes.forEach((c) => {
       const time = c.start_time && c.end_time ? ` (${fmtTime(c.start_time)}–${fmtTime(c.end_time)})` : ''
-      lines.push(`   - ${c.name}${time}: ${c.sessionCount} sesi, ${fmtHours(c.totalHours)} jam, ${fmtRM(c.payment)}${c.expenseTotal > 0 ? ` + ${fmtRM(c.expenseTotal)} bahan` : ''}`)
+      const cover = c.isCover ? ' [Gantian]' : ''
+      lines.push(`   - ${c.name}${time}${cover}: ${c.sessionCount} sesi, ${fmtHours(c.totalHours)} jam, ${fmtRM(c.payment)}${c.expenseTotal > 0 ? ` + ${fmtRM(c.expenseTotal)} bahan` : ''}`)
     })
     lines.push(`   Subjumlah: ${s.subjectSessions} sesi, ${fmtHours(s.subjectHours)} jam, ${fmtRM(s.subjectPayment)}${s.subjectExpenses > 0 ? ` + ${fmtRM(s.subjectExpenses)} bahan` : ''}`)
     lines.push('')
@@ -58,47 +59,72 @@ function buildSummaryText(group, month) {
   return lines.join('\n').trim()
 }
 
-// Turns the flat classes + sessions-held + material-expense data into teacher -> subject -> classes.
-function buildGroups(classes, sessionCounts, expensesByClass) {
+// Turns classes + individual sessions (each possibly covered by a
+// replacement) + material-expenses into teacher -> subject -> classes.
+// A session's hours/pay follow whoever actually taught it: the class's
+// normal teacher, or the recorded replacement if that session was covered.
+function buildGroups(classes, sessions, expensesByClass) {
+  const classesById = new Map(classes.map((c) => [c.id, c]))
   const byTeacher = new Map()
-  classes.forEach((c) => {
-    if (!c.teacher) return // classes with no teacher assigned don't belong to anyone's payment calc
-    const tId = c.teacher.id
-    if (!byTeacher.has(tId)) byTeacher.set(tId, { teacherId: tId, teacherName: c.teacher.name, subjects: new Map() })
-    const entry = byTeacher.get(tId)
+
+  function classRow(teacherId, teacherName, c, isCover) {
+    if (!byTeacher.has(teacherId)) byTeacher.set(teacherId, { teacherId, teacherName, subjects: new Map() })
+    const entry = byTeacher.get(teacherId)
     const subjectKey = c.subject || 'Tiada subjek'
-    if (!entry.subjects.has(subjectKey)) entry.subjects.set(subjectKey, [])
-    const sessionCount = sessionCounts[c.id] || 0
-    const perSessionHours = hoursBetween(c.start_time, c.end_time)
-    const payment = perSessionHours != null ? perSessionHours * sessionCount * RATE_PER_HOUR : null
-    const expenses = expensesByClass[c.id] || []
-    const expenseTotal = expenses.reduce((sum, e) => sum + Number(e.amount), 0)
-    entry.subjects.get(subjectKey).push({
-      id: c.id,
-      name: c.name,
-      start_time: c.start_time,
-      end_time: c.end_time,
-      perSessionHours,
-      sessionCount,
-      totalHours: perSessionHours != null ? perSessionHours * sessionCount : null,
-      payment,
-      expenses,
-      expenseTotal,
-      grandTotal: (payment || 0) + expenseTotal,
-    })
+    if (!entry.subjects.has(subjectKey)) entry.subjects.set(subjectKey, new Map())
+    const classesMap = entry.subjects.get(subjectKey)
+    if (!classesMap.has(c.id)) {
+      // Materials stay attributed to the class's normal teacher only — a
+      // one-off substitute isn't who bought/logged the class's supplies.
+      const expenses = isCover ? [] : (expensesByClass[c.id] || [])
+      classesMap.set(c.id, {
+        id: c.id,
+        name: c.name,
+        start_time: c.start_time,
+        end_time: c.end_time,
+        isCover,
+        perSessionHours: hoursBetween(c.start_time, c.end_time),
+        sessionCount: 0,
+        expenses,
+        expenseTotal: expenses.reduce((sum, e) => sum + Number(e.amount), 0),
+      })
+    }
+    return classesMap.get(c.id)
+  }
+
+  // Seed every class under its normal teacher even with 0 sessions this
+  // month, so a quiet class is still visible and its materials still logged.
+  classes.forEach((c) => { if (c.teacher) classRow(c.teacher.id, c.teacher.name, c, false) })
+
+  // Each held session is credited to whoever actually taught it.
+  sessions.forEach((s) => {
+    const c = classesById.get(s.class_id)
+    if (!c) return
+    const covering = s.status === 'absent' && s.replacement ? s.replacement : null
+    const teacherId = covering ? covering.id : c.teacher?.id
+    const teacherName = covering ? covering.name : c.teacher?.name
+    if (!teacherId) return // no assigned teacher and nobody covered — nothing to attribute
+    classRow(teacherId, teacherName, c, !!covering).sessionCount++
   })
 
   return [...byTeacher.values()]
     .map((t) => {
       const subjects = [...t.subjects.entries()]
-        .map(([subject, classesArr]) => ({
-          subject,
-          classes: classesArr,
-          subjectHours: classesArr.reduce((sum, c) => sum + (c.totalHours || 0), 0),
-          subjectSessions: classesArr.reduce((sum, c) => sum + c.sessionCount, 0),
-          subjectPayment: classesArr.reduce((sum, c) => sum + (c.payment || 0), 0),
-          subjectExpenses: classesArr.reduce((sum, c) => sum + c.expenseTotal, 0),
-        }))
+        .map(([subject, classesMap]) => {
+          const classesArr = [...classesMap.values()].map((c) => {
+            const totalHours = c.perSessionHours != null ? c.perSessionHours * c.sessionCount : null
+            const payment = totalHours != null ? totalHours * RATE_PER_HOUR : null
+            return { ...c, totalHours, payment, grandTotal: (payment || 0) + c.expenseTotal }
+          })
+          return {
+            subject,
+            classes: classesArr,
+            subjectHours: classesArr.reduce((sum, c) => sum + (c.totalHours || 0), 0),
+            subjectSessions: classesArr.reduce((sum, c) => sum + c.sessionCount, 0),
+            subjectPayment: classesArr.reduce((sum, c) => sum + (c.payment || 0), 0),
+            subjectExpenses: classesArr.reduce((sum, c) => sum + c.expenseTotal, 0),
+          }
+        })
         .sort((a, b) => a.subject.localeCompare(b.subject))
       const totalPayment = subjects.reduce((sum, s) => sum + s.subjectPayment, 0)
       const totalExpenses = subjects.reduce((sum, s) => sum + s.subjectExpenses, 0)
@@ -136,8 +162,9 @@ export default function MonthlyClasses() {
     setLoading(true)
     const { start, end } = monthRange(month)
 
-    // RLS scopes this automatically: a user (teacher login) only gets their
-    // own class(es) back here; an admin gets every class.
+    // Every teacher can read every class now (a substitute needs to find and
+    // cover a class that isn't their own) — Kelas Bulanan itself still shows
+    // a non-admin only their own summary, via profile.teacher_id below.
     const { data: classes } = await supabase
       .from('classes')
       .select('id, name, subject, start_time, end_time, teacher:teachers ( id, name )')
@@ -148,7 +175,7 @@ export default function MonthlyClasses() {
       ? await Promise.all([
           supabase
             .from('teacher_attendance')
-            .select('class_id, session_date')
+            .select('class_id, session_date, status, replacement:teachers!replacement_teacher_id ( id, name )')
             .in('class_id', classIds)
             .gte('session_date', start)
             .lte('session_date', end),
@@ -161,15 +188,12 @@ export default function MonthlyClasses() {
         ])
       : [{ data: [] }, { data: [] }]
 
-    const sessionCounts = {}
-    ;(sessions || []).forEach((s) => { sessionCounts[s.class_id] = (sessionCounts[s.class_id] || 0) + 1 })
-
     const expensesByClass = {}
     ;(expenses || []).forEach((e) => {
       (expensesByClass[e.class_id] ||= []).push(e)
     })
 
-    setGroups(buildGroups(classes || [], sessionCounts, expensesByClass))
+    setGroups(buildGroups(classes || [], sessions || [], expensesByClass))
     setLoading(false)
   }
 
@@ -250,16 +274,18 @@ export default function MonthlyClasses() {
               <tbody>
                 {s.classes.map((c) => (
                   <tr key={c.id}>
-                    <td>{c.name}</td>
+                    <td>{c.name}{c.isCover && <span className="cancel-tag" style={{ marginLeft: 6 }}>Gantian</span>}</td>
                     <td>{fmtTime(c.start_time)}{c.end_time ? `–${fmtTime(c.end_time)}` : ''}</td>
                     <td>{c.sessionCount}</td>
                     <td>{fmtHours(c.perSessionHours)}</td>
                     <td>{fmtHours(c.totalHours)}</td>
                     <td>{fmtRM(c.payment)}</td>
                     <td>
-                      <button className="btn btn-ghost btn-sm" onClick={() => openExpenseModal(c.id)}>
-                        {c.expenseTotal > 0 ? fmtRM(c.expenseTotal) : '+ Add'}
-                      </button>
+                      {c.isCover ? '—' : (
+                        <button className="btn btn-ghost btn-sm" onClick={() => openExpenseModal(c.id)}>
+                          {c.expenseTotal > 0 ? fmtRM(c.expenseTotal) : '+ Add'}
+                        </button>
+                      )}
                     </td>
                     <td style={{ textAlign: 'right' }}>{fmtRM(c.grandTotal)}</td>
                   </tr>
@@ -272,7 +298,10 @@ export default function MonthlyClasses() {
     )
   }
 
-  const soleGroup = !isAdmin ? groups[0] : null
+  // groups now contains every teacher (RLS opened up class visibility for
+  // the substitute-teacher flow), so a non-admin's own data has to be
+  // picked out explicitly rather than assumed to be the only entry.
+  const soleGroup = !isAdmin ? groups.find((g) => g.teacherId === profile?.teacher_id) : null
   const selectedGroup = isAdmin ? groups.find((g) => g.teacherId === selectedTeacherId) : null
 
   return (

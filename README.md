@@ -37,18 +37,30 @@ attendance, and billing for a tuition centre.
 ### Roles
 
 - **admin** — full access to every section.
-- **teacher** (referred to as "user" in the UI) — restricted to Attendance and
-  Kelas Bulanan (Monthly Classes), and only for the class(es) linked to their
-  own staff record via `profiles.teacher_id`. Enforced both in the UI
-  (`Layout.jsx` hides/redirects other routes) and in the database via RLS —
-  the RLS is what actually matters; the UI restriction is just convenience.
+- **teacher** (referred to as "user" in the UI) — restricted in the UI to
+  Attendance and Kelas Bulanan (Monthly Classes) only (`Layout.jsx` hides/
+  redirects other routes). Within those two pages:
+  - **Attendance**: any teacher can see and mark attendance for *any* class,
+    not just their own — this is deliberate, so a substitute can cover an
+    absent colleague's session without needing an admin in the loop. When the
+    assigned teacher is marked absent, the person marking attendance picks a
+    **Guru ganti** (replacement teacher) from a dropdown of real teacher
+    records (`teacher_attendance.replacement_teacher_id`).
+  - **Kelas Bulanan**: still only shows a teacher their *own* summary
+    (matched via `profiles.teacher_id`), even though the underlying data is
+    now broadly readable — this is a UI-level filter, not RLS. A session's
+    hours/pay follow whoever actually taught it: the replacement teacher gets
+    full credit for a session they covered, the absent teacher gets none.
+  - Billing and all admin-only tables remain fully locked to admin via RLS,
+    same as before.
 
 There is no self-signup. To add a teacher login after initial setup:
 1. Create the user the same way as step 3 above (defaults to `role = 'teacher'`).
 2. Go to the **Guru** (Teachers) page → edit the relevant teacher → pick their
    login from the **Login account** dropdown. This sets `profiles.teacher_id`,
-   which scopes their Attendance/Kelas Bulanan view down to just their own
-   class(es). Until linked, that login sees zero classes (fails closed).
+   which is what lets Kelas Bulanan find "their own" summary. Until linked,
+   that login's Kelas Bulanan page shows nothing (their Attendance access
+   works regardless, since that's open to every teacher).
 
 ## 2. Run locally
 
