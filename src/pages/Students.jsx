@@ -31,7 +31,8 @@ export default function Students() {
   const [form, setForm] = useState(BLANK)
   const [editingId, setEditingId] = useState(null)
   const [search, setSearch] = useState('')
-  const [standardFilter, setStandardFilter] = useState('') // '' = every level
+  const [categoryFilter, setCategoryFilter] = useState('') // '' = both | 'Darjah' | 'Tingkatan'
+  const [numberFilter, setNumberFilter] = useState('')     // '' = every number | '1'..'6'
 
   // Add-student modal has two tabs: manual entry vs paste-from-WhatsApp.
   const [tab, setTab] = useState('manual')       // 'manual' | 'paste'
@@ -51,10 +52,13 @@ export default function Students() {
     setLoading(false)
   }
 
-  // Search matches name (case-insensitive substring); the level filter is an
-  // exact match against the same Darjah/Tingkatan value used across the app.
+  // Search matches name (case-insensitive substring). The level filter is
+  // split into category (Darjah/Tingkatan) + number so either can be left on
+  // "Semua" — e.g. category alone shows every Darjah regardless of number.
   const filteredRows = rows.filter((r) => {
-    if (standardFilter && r.standard !== standardFilter) return false
+    if (categoryFilter && numberFilter && r.standard !== `${categoryFilter} ${numberFilter}`) return false
+    if (categoryFilter && !numberFilter && !r.standard?.startsWith(`${categoryFilter} `)) return false
+    if (!categoryFilter && numberFilter && !r.standard?.endsWith(` ${numberFilter}`)) return false
     if (search.trim() && !r.name?.toLowerCase().includes(search.trim().toLowerCase())) return false
     return true
   })
@@ -163,7 +167,7 @@ export default function Students() {
         <div>
           <h1>Pelajar</h1>
           <p>
-            {search.trim() || standardFilter
+            {search.trim() || categoryFilter || numberFilter
               ? `${filteredRows.length} daripada ${rows.length} pelajar.`
               : `${rows.length} pelajar direkodkan.`}
           </p>
@@ -179,9 +183,14 @@ export default function Students() {
             onChange={(e) => setSearch(e.target.value)}
             style={{ flex: '1 1 220px' }}
           />
-          <select value={standardFilter} onChange={(e) => setStandardFilter(e.target.value)} style={{ maxWidth: 200 }}>
-            <option value="">Semua darjah/tingkatan</option>
-            {STANDARDS.map((s) => <option key={s} value={s}>{s}</option>)}
+          <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} style={{ maxWidth: 150 }}>
+            <option value="">Darjah/Tingkatan</option>
+            <option value="Darjah">Darjah</option>
+            <option value="Tingkatan">Tingkatan</option>
+          </select>
+          <select value={numberFilter} onChange={(e) => setNumberFilter(e.target.value)} style={{ maxWidth: 110 }}>
+            <option value="">Semua</option>
+            {['1', '2', '3', '4', '5', '6'].map((n) => <option key={n} value={n}>{n}</option>)}
           </select>
         </div>
         <DataTable
