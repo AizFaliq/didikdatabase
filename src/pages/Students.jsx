@@ -30,6 +30,8 @@ export default function Students() {
   const [open, setOpen] = useState(false)
   const [form, setForm] = useState(BLANK)
   const [editingId, setEditingId] = useState(null)
+  const [search, setSearch] = useState('')
+  const [standardFilter, setStandardFilter] = useState('') // '' = every level
 
   // Add-student modal has two tabs: manual entry vs paste-from-WhatsApp.
   const [tab, setTab] = useState('manual')       // 'manual' | 'paste'
@@ -43,11 +45,19 @@ export default function Students() {
     const { data, error } = await supabase
       .from('students')
       .select('*')
-      .order('created_at', { ascending: false })
+      .order('name')
     if (error) alert(error.message)
     setRows(data || [])
     setLoading(false)
   }
+
+  // Search matches name (case-insensitive substring); the level filter is an
+  // exact match against the same Darjah/Tingkatan value used across the app.
+  const filteredRows = rows.filter((r) => {
+    if (standardFilter && r.standard !== standardFilter) return false
+    if (search.trim() && !r.name?.toLowerCase().includes(search.trim().toLowerCase())) return false
+    return true
+  })
 
   function openCreate() {
     setForm(BLANK)
@@ -150,16 +160,35 @@ export default function Students() {
   return (
     <>
       <div className="page-head">
-        <div><h1>Pelajar</h1><p>{rows.length} pelajar direkodkan.</p></div>
+        <div>
+          <h1>Pelajar</h1>
+          <p>
+            {search.trim() || standardFilter
+              ? `${filteredRows.length} daripada ${rows.length} pelajar.`
+              : `${rows.length} pelajar direkodkan.`}
+          </p>
+        </div>
         <button className="btn btn-primary" onClick={openCreate}>+ Add student</button>
       </div>
 
       <div className="card">
+        <div className="card-body" style={{ padding: '14px 18px', display: 'flex', gap: 10, flexWrap: 'wrap', borderBottom: '1px solid var(--line)' }}>
+          <input
+            placeholder="Cari nama pelajar…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            style={{ flex: '1 1 220px' }}
+          />
+          <select value={standardFilter} onChange={(e) => setStandardFilter(e.target.value)} style={{ maxWidth: 200 }}>
+            <option value="">Semua darjah/tingkatan</option>
+            {STANDARDS.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+        </div>
         <DataTable
           columns={columns}
-          rows={loading ? [] : rows}
-          emptyTitle={loading ? 'Memuatkan…' : 'Tiada pelajar lagi'}
-          emptyHint={loading ? '' : 'Tambah pelajar pertama anda untuk bermula.'}
+          rows={loading ? [] : filteredRows}
+          emptyTitle={loading ? 'Memuatkan…' : (rows.length ? 'Tiada pelajar sepadan' : 'Tiada pelajar lagi')}
+          emptyHint={loading ? '' : (rows.length ? 'Cuba carian atau penapis lain.' : 'Tambah pelajar pertama anda untuk bermula.')}
           actions={(r) => (
             <>
               <button className="btn btn-ghost btn-sm" onClick={() => openEdit(r)}>Edit</button>
