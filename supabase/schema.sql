@@ -33,7 +33,18 @@ create table if not exists public.students (
   id           uuid primary key default gen_random_uuid(),
   name         text not null,
   age          int,
+  standard     text,                   -- e.g. "Darjah 5", "Tingkatan 2" (see lib/standards.js)
   school       text,
+  address      text,
+  start_date   date,
+  father_name  text,
+  father_phone text,
+  father_email text,
+  mother_name  text,
+  mother_phone text,
+  mother_email text,
+  -- Legacy columns kept so older views/reports still show a contact even
+  -- when only father_*/mother_* are filled in — see Students.jsx's save().
   parent_name  text,
   parent_phone text,
   created_at   timestamptz not null default now()
