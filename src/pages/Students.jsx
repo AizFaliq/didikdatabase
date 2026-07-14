@@ -146,9 +146,17 @@ export default function Students() {
   }
 
   async function remove(student) {
-    if (!confirm(`Padam ${student.name}? Ini turut mengalih keluar pendaftaran dan invois mereka.`)) return
+    if (!confirm(`Padam ${student.name}? Ini turut mengalih keluar pendaftaran mereka.`)) return
     const { error } = await supabase.from('students').delete().eq('id', student.id)
-    if (error) return alert(error.message)
+    if (error) {
+      // 23503 = foreign key violation — this student still has invoices.
+      // Billing history is deliberately protected from cascade-delete (see
+      // schema.sql), so surface that as a clear message, not a raw DB error.
+      if (error.code === '23503') {
+        return alert(`Tidak boleh padam ${student.name} kerana masih ada invois berkaitan. Padam atau pindahkan invois mereka dahulu di halaman Bil.`)
+      }
+      return alert(error.message)
+    }
     load()
   }
 

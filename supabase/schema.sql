@@ -165,9 +165,13 @@ create table if not exists public.class_expenses (
   created_at  timestamptz not null default now()
 );
 
+-- Deliberately NOT "on delete cascade": billing history matters even after a
+-- student leaves. Deleting a student with existing invoices is blocked by
+-- this foreign key rather than silently wiping their payment history —
+-- Students.jsx surfaces that as a clear message instead of a raw DB error.
 create table if not exists public.invoices (
   id          uuid primary key default gen_random_uuid(),
-  student_id  uuid not null references public.students (id) on delete cascade,
+  student_id  uuid not null references public.students (id),
   amount      numeric(10, 2) not null,
   description text,
   due_date    date,
