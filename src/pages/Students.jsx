@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabaseClient'
-import { parseRegistration } from '../lib/parseRegistration'
+import { parseRegistration, parseEmailRegistration } from '../lib/parseRegistration'
 import { STANDARDS } from '../lib/standards'
 import DataTable from '../components/DataTable'
 import Modal from '../components/Modal'
@@ -103,6 +103,19 @@ export default function Students() {
     setTab('manual')
   }
 
+  // Same idea, for the tabular e-mail registration format instead of the
+  // WhatsApp message — different layout, so a different parser (fees aren't
+  // a student-record field, just surfaced as a note in the banner below).
+  function detectFromEmailPaste() {
+    const { fields, subjects, matched, fees } = parseEmailRegistration(pasteText)
+    if (matched === 0) {
+      return alert('Tiada butiran dikesan dalam teks itu. Tampal keseluruhan e-mel pendaftaran.')
+    }
+    setForm({ ...BLANK, ...fields })
+    setDetected({ count: matched, subjects, fees })
+    setTab('manual')
+  }
+
   async function save(e) {
     e.preventDefault()
     const payload = {
@@ -147,12 +160,17 @@ export default function Students() {
     { key: 'mother', label: 'Ibu', render: (r) => <ParentCell name={r.mother_name} phone={r.mother_phone} /> },
   ]
 
-  // Footer buttons differ per tab: paste tab detects, manual tab saves.
+  // Footer buttons differ per tab: either paste tab detects, manual tab saves.
   const footer =
     tab === 'paste' ? (
       <>
         <button className="btn" onClick={() => setOpen(false)}>Cancel</button>
         <button className="btn btn-primary" onClick={detectFromPaste}>Detect details →</button>
+      </>
+    ) : tab === 'paste-email' ? (
+      <>
+        <button className="btn" onClick={() => setOpen(false)}>Cancel</button>
+        <button className="btn btn-primary" onClick={detectFromEmailPaste}>Detect details →</button>
       </>
     ) : (
       <>
@@ -214,10 +232,11 @@ export default function Students() {
             <div className="seg">
               <button className={tab === 'manual' ? 'on' : ''} onClick={() => setTab('manual')}>Masukan Manual</button>
               <button className={tab === 'paste' ? 'on' : ''} onClick={() => setTab('paste')}>Tampal dari WhatsApp</button>
+              <button className={tab === 'paste-email' ? 'on' : ''} onClick={() => setTab('paste-email')}>Tampal dari E-mel</button>
             </div>
           )}
 
-          {/* PASTE TAB */}
+          {/* PASTE TAB (WhatsApp) */}
           {tab === 'paste' && (
             <div>
               <p className="paste-note" style={{ marginTop: 0 }}>
@@ -233,6 +252,22 @@ export default function Students() {
             </div>
           )}
 
+          {/* PASTE TAB (e-mel — a different, tabular registration layout) */}
+          {tab === 'paste-email' && (
+            <div>
+              <p className="paste-note" style={{ marginTop: 0 }}>
+                Tampal keseluruhan e-mel pendaftaran. Kami akan mengesan butiran pelajar secara
+                automatik — anda boleh semak dan edit sebelum menyimpan.
+              </p>
+              <textarea
+                rows="14"
+                value={pasteText}
+                onChange={(e) => setPasteText(e.target.value)}
+                placeholder={'Pendaftaran Murid Baharu\nMaklumat Pelajar\n\nNama Penuh\t...\nNama Sekolah\t...\nDarjah/Tingkatan\t...'}
+              />
+            </div>
+          )}
+
           {/* MANUAL TAB (also where a detected paste lands for review) */}
           {tab === 'manual' && (
             <form id="student-form" onSubmit={save}>
@@ -243,6 +278,15 @@ export default function Students() {
                     <div style={{ marginTop: 6, fontWeight: 400 }}>
                       Subjek dijumpai: {detected.subjects.join(', ')} — cipta subjek ini sebagai kelas dan
                       daftarkan pelajar dari halaman Pendaftaran (subjek tidak disimpan pada rekod pelajar).
+                    </div>
+                  )}
+                  {detected.fees && (
+                    <div style={{ marginTop: 6, fontWeight: 400 }}>
+                      Yuran dijumpai: {[
+                        detected.fees.monthly && `Bulanan ${detected.fees.monthly}`,
+                        detected.fees.registration && `Pendaftaran ${detected.fees.registration}`,
+                        detected.fees.total && `Jumlah ${detected.fees.total}`,
+                      ].filter(Boolean).join(', ')} — rekod ini perlu ditambah secara berasingan di halaman Bil (yuran tidak disimpan pada rekod pelajar).
                     </div>
                   )}
                 </div>

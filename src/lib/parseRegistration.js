@@ -3,7 +3,9 @@
 // English labels, empty fields, and the occasional typo (e.g. double @ in email).
 
 // Lowercase a label and strip punctuation so "No. Tel Bapa" == "no tel bapa".
-function normLabel(s) {
+// Exported for reuse by other "paste a real-world message" parsers (e.g.
+// parseTeacherApplication.js) that want the same tolerant label matching.
+export function normLabel(s) {
   return s.toLowerCase().replace(/[._]/g, ' ').replace(/\s+/g, ' ').trim()
 }
 
@@ -17,7 +19,7 @@ const MONTHS = {
 }
 
 // Fix a doubled "@" like saharuddin@7384@gmail.com -> saharuddin7384@gmail.com
-function cleanEmail(v) {
+export function cleanEmail(v) {
   const parts = v.trim().split('@').filter(Boolean)
   if (parts.length <= 2) return v.trim()
   const domain = parts.pop()
@@ -119,4 +121,109 @@ export function parseRegistration(text) {
   }
 
   return { fields, subjects, matched }
+}
+
+// ============================================================
+// Email-format registration (a tabular "Label<tab/spaces>Value" layout,
+// grouped under section headers like "Maklumat Bapa"/"Maklumat Ibu" — quite
+// different from the WhatsApp message above, so parsed separately rather
+// than forcing one parser to handle both delimiter styles.
+// ============================================================
+
+const EMAIL_SECTIONS = {
+  'maklumat pelajar': 'pelajar',
+  'maklumat bapa': 'bapa',
+  'maklumat ibu': 'ibu',
+  'alamat kediaman': 'alamat',
+  yuran: 'yuran',
+}
+
+// "01/08/2026" -> "2026-08-01". Unlike the WhatsApp format's fuzzy dates,
+// this one is an exact day/month/year, so no guessing needed.
+function parseDMY(v) {
+  const m = v.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)
+  if (!m) return ''
+  const [, d, mo, y] = m
+  return `${y}-${mo.padStart(2, '0')}-${d.padStart(2, '0')}`
+}
+
+// Returns { fields, subjects, matched, fees } — fees (if any "Yuran" section
+// was found) is { monthly?, registration?, total? } as plain display
+// strings; it's surfaced to the admin as a note but never saved to the
+// student record (there's no fee column on `students`; that's Billing's job).
+export function parseEmailRegistration(text) {
+  const fields = {
+    name: '', age: '', standard: '', school: '', address: '', start_date: '',
+    father_name: '', father_phone: '', father_email: '',
+    mother_name: '', mother_phone: '', mother_email: '',
+  }
+  let subjects = []
+  let fees = null
+  let matched = 0
+  let section = null
+
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim()
+    if (!line) continue
+
+    const sectionKey = normLabel(line).replace(/\//g, ' ')
+    if (sectionKey in EMAIL_SECTIONS) {
+      section = EMAIL_SECTIONS[sectionKey]
+      continue
+    }
+
+    // The address itself is a bare line (no label) right after its header.
+    if (section === 'alamat') {
+      fields.address = line
+      matched++
+      section = null
+      continue
+    }
+
+    // Label/value pairs are tab-separated (or multiple spaces, depending on
+    // how the source formatting survives copy-paste) — not colon-separated.
+    const pair = line.match(/^(.*?)(?:\t+| {2,})(.+)$/)
+    if (!pair) continue
+    const label = normLabel(pair[1])
+    const value = pair[2].trim()
+    if (!value) continue
+
+    if (section === 'yuran') {
+      fees ||= {}
+      if (label.includes('yuran bulanan')) fees.monthly = value
+      else if (label.includes('yuran pendaftaran')) fees.registration = value
+      else if (label.includes('jumlah perlu bayar')) fees.total = value
+      continue
+    }
+
+    if (label.includes('nama penuh')) { fields.name = value; matched++; continue }
+    if (label.includes('nama sekolah')) { fields.school = value; matched++; continue }
+    if (label.includes('darjah') || label.includes('tingkatan')) {
+      fields.standard = value
+      const n = (value.match(/\d+/) || [])[0]
+      if (n) fields.age = String(Number(n) + (/tingkatan/i.test(value) ? 12 : 6))
+      matched++
+      continue
+    }
+    if (label.includes('tarikh mula')) { fields.start_date = parseDMY(value); matched++; continue }
+    if (label.includes('subjek')) {
+      subjects = value.split(/[,&]|\band\b|\bdan\b/i).map((s) => s.trim()).filter(Boolean)
+      matched++
+      continue
+    }
+
+    // "Nama"/"No. Telefon"/"E-mel" repeat under both Bapa and Ibu sections —
+    // only the current section tells them apart.
+    if (section === 'bapa') {
+      if (label === 'nama') { fields.father_name = value; matched++ }
+      else if (label.includes('telefon')) { fields.father_phone = value.replace(/\s+/g, ''); matched++ }
+      else if (label.includes('mel')) { fields.father_email = cleanEmail(value); matched++ }
+    } else if (section === 'ibu') {
+      if (label === 'nama') { fields.mother_name = value; matched++ }
+      else if (label.includes('telefon')) { fields.mother_phone = value.replace(/\s+/g, ''); matched++ }
+      else if (label.includes('mel')) { fields.mother_email = cleanEmail(value); matched++ }
+    }
+  }
+
+  return { fields, subjects, matched, fees }
 }

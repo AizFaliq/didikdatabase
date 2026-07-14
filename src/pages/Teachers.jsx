@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
+import { parseTeacherApplication } from '../lib/parseTeacherApplication'
 import DataTable from '../components/DataTable'
 import Modal from '../components/Modal'
 
@@ -12,6 +13,11 @@ export default function Teachers() {
   const [open, setOpen] = useState(false)
   const [form, setForm] = useState(BLANK)
   const [editingId, setEditingId] = useState(null)
+
+  // Add-teacher modal has two tabs: manual entry vs paste-from-e-mail.
+  const [tab, setTab] = useState('manual')       // 'manual' | 'paste'
+  const [pasteText, setPasteText] = useState('')
+  const [detected, setDetected] = useState(null) // { count, notes } after a parse
 
   useEffect(() => { load() }, [])
 
@@ -26,7 +32,34 @@ export default function Teachers() {
     setRates(teacherRates || [])
   }
 
-  function openCreate() { setForm(BLANK); setEditingId(null); setOpen(true) }
+  function openCreate() {
+    setForm(BLANK)
+    setEditingId(null)
+    setTab('manual')
+    setPasteText('')
+    setDetected(null)
+    setOpen(true)
+  }
+
+  // Parse the pasted application e-mail, fill the form (including subject
+  // rows, rate left blank for the admin to fill in), then switch to the
+  // manual tab so the admin can eyeball the result before saving.
+  function detectFromPaste() {
+    const { fields, subjects, matched, notes } = parseTeacherApplication(pasteText)
+    if (matched === 0) {
+      return alert('Tiada butiran dikesan dalam teks itu. Tampal keseluruhan e-mel permohonan.')
+    }
+    setForm({
+      ...BLANK,
+      name: fields.name,
+      email: fields.email,
+      phone: fields.phone,
+      subjectRows: subjects.length ? subjects.map((s) => ({ subject: s, rate: '' })) : BLANK.subjectRows,
+    })
+    setDetected({ count: matched, notes })
+    setTab('manual')
+  }
+
   function openEdit(t) {
     const rateBySubject = Object.fromEntries(
       rates.filter((r) => r.teacher_id === t.id).map((r) => [r.subject, r.rate_per_hour])
@@ -161,13 +194,57 @@ export default function Teachers() {
           title={editingId ? 'Edit Guru' : 'Tambah Guru'}
           onClose={() => setOpen(false)}
           footer={
-            <>
-              <button className="btn" onClick={() => setOpen(false)}>Cancel</button>
-              <button className="btn btn-primary" form="teacher-form">{editingId ? 'Save changes' : 'Add teacher'}</button>
-            </>
+            tab === 'paste' ? (
+              <>
+                <button className="btn" onClick={() => setOpen(false)}>Cancel</button>
+                <button className="btn btn-primary" onClick={detectFromPaste}>Detect details →</button>
+              </>
+            ) : (
+              <>
+                <button className="btn" onClick={() => setOpen(false)}>Cancel</button>
+                <button className="btn btn-primary" form="teacher-form">{editingId ? 'Save changes' : 'Add teacher'}</button>
+              </>
+            )
           }
         >
+          {/* Tab switcher only when adding a new teacher. */}
+          {!editingId && (
+            <div className="seg">
+              <button className={tab === 'manual' ? 'on' : ''} onClick={() => setTab('manual')}>Masukan Manual</button>
+              <button className={tab === 'paste' ? 'on' : ''} onClick={() => setTab('paste')}>Tampal dari E-mel</button>
+            </div>
+          )}
+
+          {/* PASTE TAB (teacher application e-mail) */}
+          {tab === 'paste' && (
+            <div>
+              <p className="paste-note" style={{ marginTop: 0 }}>
+                Tampal keseluruhan e-mel permohonan jawatan. Kami akan mengesan butiran guru secara
+                automatik — anda boleh semak dan edit sebelum menyimpan.
+              </p>
+              <textarea
+                rows="12"
+                value={pasteText}
+                onChange={(e) => setPasteText(e.target.value)}
+                placeholder={'Permohonan Jawatan Baharu\nNama Penuh\t...\nE-mel\t...\nNo. Telefon\t...\nSubjek/Kemahiran\t...'}
+              />
+            </div>
+          )}
+
+          {/* MANUAL TAB (also where a detected paste lands for review) */}
+          {tab === 'manual' && (
           <form id="teacher-form" onSubmit={save}>
+            {detected && (
+              <div className="paste-banner">
+                {detected.count} medan dikesan. Sila semak di bawah, kemudian simpan.
+                {detected.notes.length > 0 && (
+                  <div style={{ marginTop: 6, fontWeight: 400 }}>
+                    Maklumat tambahan dijumpai (tidak disimpan pada rekod guru):{' '}
+                    {detected.notes.map((n) => `${n.label}: ${n.value}`).join(' · ')}
+                  </div>
+                )}
+              </div>
+            )}
             <div className="field">
               <label>Nama</label>
               <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
@@ -214,6 +291,7 @@ export default function Teachers() {
               </div>
             </div>
           </form>
+          )}
         </Modal>
       )}
     </>
