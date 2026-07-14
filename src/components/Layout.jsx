@@ -5,6 +5,7 @@ const NAV = [
   { to: '/',            label: 'Papan Pemuka', ico: '◧' },
   { to: '/students',    label: 'Pelajar',      ico: '☺' },
   { to: '/teachers',    label: 'Guru',         ico: '✦' },
+  { to: '/administrators', label: 'Pentadbiran', ico: '⚙' },
   { to: '/classes',     label: 'Kelas',        ico: '▤' },
   { to: '/enrollments', label: 'Pendaftaran',  ico: '⇄' },
   { to: '/attendance',  label: 'Kehadiran',    ico: '✓' },

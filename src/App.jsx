@@ -8,6 +8,7 @@ import Dashboard from './pages/Dashboard'
 import Students from './pages/Students'
 import StudentProfile from './pages/StudentProfile'
 import Teachers from './pages/Teachers'
+import Administrators from './pages/Administrators'
 import Classes from './pages/Classes'
 import Enrollments from './pages/Enrollments'
 import Attendance from './pages/Attendance'
@@ -33,6 +34,7 @@ export default function App() {
             <Route path="/students" element={<Students />} />
             <Route path="/students/:id" element={<StudentProfile />} />
             <Route path="/teachers" element={<Teachers />} />
+            <Route path="/administrators" element={<Administrators />} />
             <Route path="/classes" element={<Classes />} />
             <Route path="/enrollments" element={<Enrollments />} />
             <Route path="/attendance" element={<Attendance />} />

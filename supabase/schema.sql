@@ -64,6 +64,19 @@ create table if not exists public.teachers (
 alter table public.profiles
   add column if not exists teacher_id uuid unique references public.teachers (id) on delete set null;
 
+-- administrators: a contact directory for office/admin staff (Pentadbiran) —
+-- not tied to app logins at all, just names/contacts for the centre's own
+-- reference. `role` is free text (not a fixed enum) since the admin defines
+-- their own titles as needed (e.g. "Manager", "Accountant", "Receptionist").
+create table if not exists public.administrators (
+  id         uuid primary key default gen_random_uuid(),
+  name       text not null,
+  email      text not null,
+  phone      text not null,
+  role       text not null,
+  created_at timestamptz not null default now()
+);
+
 -- teacher_subject_rates: the hourly rate privately agreed between the
 -- centre and a teacher for a given subject — pay varies per teacher and
 -- per subject, not a single flat rate. A teacher+subject with no row here
@@ -190,6 +203,7 @@ alter table public.class_expenses enable row level security;
 alter table public.invoices    enable row level security;
 alter table public.payments    enable row level security;
 alter table public.teacher_subject_rates enable row level security;
+alter table public.administrators enable row level security;
 
 -- Role check used by the policies below. A plain (non security-definer)
 -- function is fine here because profiles_read (below) already lets any
@@ -273,12 +287,13 @@ create policy "enrollments_admin_insert" on public.enrollments for insert to aut
 create policy "enrollments_admin_update" on public.enrollments for update to authenticated using (public.is_admin());
 create policy "enrollments_admin_delete" on public.enrollments for delete to authenticated using (public.is_admin());
 
--- Billing: admin only, top to bottom. Teacher accounts never reach this page
--- and shouldn't be able to read financial records via the API either.
+-- Billing and the admin-staff directory: admin only, top to bottom. Teacher
+-- accounts never reach these pages and shouldn't be able to read the data
+-- via the API either.
 do $$
 declare t text;
 begin
-  foreach t in array array['invoices', 'payments'] loop
+  foreach t in array array['invoices', 'payments', 'administrators'] loop
     execute format('create policy "%1$s_admin_all" on public.%1$s for all to authenticated using (public.is_admin()) with check (public.is_admin());', t);
   end loop;
 end $$;
