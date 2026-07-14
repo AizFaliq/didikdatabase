@@ -177,6 +177,14 @@ tbody tr:hover { background: #fafbfd; }
 .pill-paid   { color: var(--paid);   background: var(--paid-bg); }
 .pill-unpaid { color: var(--unpaid); background: var(--unpaid-bg); }
 
+/* chips — a wrapped list of small tags (e.g. a teacher's subjects), as
+   opposed to .pill which is specifically for a single status indicator. */
+.chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: baseline; gap: 5px; font-size: 12.5px; padding: 3px 10px; border-radius: 20px; background: var(--line); color: var(--ink); }
+.chip .chip-rate { font-size: 11px; color: var(--ink-soft); }
+.chip.chip-unrated { background: var(--unpaid-bg); color: var(--unpaid); }
+.chip.chip-unrated .chip-rate { color: inherit; }
+
 /* profile details grid */
 .detail-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1px; background: var(--line); }
 .detail { background: var(--surface); padding: 14px 18px; display: flex; flex-direction: column; gap: 3px; }

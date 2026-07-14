@@ -153,9 +153,19 @@ export default function Teachers() {
         const rateBySubject = Object.fromEntries(
           rates.filter((x) => x.teacher_id === r.id).map((x) => [x.subject, x.rate_per_hour])
         )
-        return subjects
-          .map((s) => `${s} (${rateBySubject[s] != null ? `RM${rateBySubject[s]}/j` : 'kadar belum ditetapkan'})`)
-          .join(', ')
+        return (
+          <div className="chip-row">
+            {subjects.map((s) => {
+              const rate = rateBySubject[s]
+              return (
+                <span className={`chip${rate == null ? ' chip-unrated' : ''}`} key={s}>
+                  {s}
+                  <span className="chip-rate">{rate != null ? `RM${rate}/j` : 'belum ditetapkan'}</span>
+                </span>
+              )
+            })}
+          </div>
+        )
       },
     },
     { key: 'email', label: 'E-mel' },
